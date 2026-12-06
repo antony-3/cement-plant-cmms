@@ -37,6 +37,7 @@ export default function AuthScreen({ onLoginSuccess }) {
   return (
     <div style={styles.container}>
       <div style={styles.card}>
+      <div style={styles.deptBadge}>⚡ ELECTRICAL & INSTRUMENTATION DEPT</div>
         <h2 style={styles.title}>🏭 Plant Maintenance Hub</h2>
         <p style={styles.subtitle}>
           {isRegistering
@@ -96,17 +97,40 @@ const styles = {
     justifyContent: 'center',
     alignItems: 'center',
     minHeight: '100vh',
-    backgroundColor: '#f1f5f9',
+    width: '100%',
+    backgroundColor: '#1e293b',
+    backgroundImage: `
+      linear-gradient(135deg, #334155 25%, transparent 25%),
+      linear-gradient(225deg, #334155 25%, transparent 25%),
+      linear-gradient(45deg, #0f172a 25%, transparent 25%),
+      linear-gradient(315deg, #0f172a 25%, #1e293b 25%)
+    `,
+    backgroundPosition: '12px 0, 12px 0, 0 0, 0 0',
+    backgroundSize: '24px 24px',
+    backgroundRepeat: 'repeat',
     fontFamily: 'system-ui, -apple-system, sans-serif',
     padding: '16px',
   },
   card: {
     backgroundColor: '#ffffff',
-    padding: '32px',
+    padding: '32px 24px',
     borderRadius: '10px',
-    boxShadow: '0 4px 12px rgba(0,0,0,0.1)',
+    borderTop: '6px solid #eab308',
+    boxShadow: '0 10px 25px rgba(0,0,0,0.45)',
     width: '100%',
     maxWidth: '400px',
+  },
+  deptBadge: {
+    backgroundColor: '#fef9c3',
+    color: '#854d0e',
+    border: '1px solid #fde047',
+    fontSize: '12px',
+    fontWeight: '800',
+    letterSpacing: '0.5px',
+    padding: '6px 10px',
+    borderRadius: '6px',
+    textAlign: 'center',
+    marginBottom: '12px',
   },
   title: { margin: '0 0 8px 0', color: '#0f172a', textAlign: 'center' },
   subtitle: { margin: '0 0 24px 0', color: '#64748b', fontSize: '14px', textAlign: 'center' },
@@ -125,6 +149,8 @@ const styles = {
     borderRadius: '6px',
     border: '1px solid #cbd5e1',
     fontSize: '16px',
+    backgroundColor: '#ffffff',
+    color: '#0f172a',
   },
   button: {
     marginTop: '8px',
@@ -140,3 +166,4 @@ const styles = {
   toggleText: { marginTop: '20px', fontSize: '14px', color: '#475569', textAlign: 'center' },
   link: { color: '#0284c7', fontWeight: '600', cursor: 'pointer', textDecoration: 'underline' },
 };
+
