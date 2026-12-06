@@ -92,21 +92,14 @@ export default function AuthScreen({ onLoginSuccess }) {
 
 // Clean industrial styling
 const styles = {
-  container: {
+    container: {
     display: 'flex',
     justifyContent: 'center',
     alignItems: 'center',
     minHeight: '100vh',
     width: '100%',
-    backgroundColor: '#1e293b',
-    backgroundImage: `
-      linear-gradient(135deg, #334155 25%, transparent 25%),
-      linear-gradient(225deg, #334155 25%, transparent 25%),
-      linear-gradient(45deg, #0f172a 25%, transparent 25%),
-      linear-gradient(315deg, #0f172a 25%, #1e293b 25%)
-    `,
-    backgroundPosition: '12px 0, 12px 0, 0 0, 0 0',
-    backgroundSize: '24px 24px',
+    backgroundColor: '#e2e8f0',
+    backgroundImage: `url("data:image/svg+xml,%3Csvg width='80' height='80' viewBox='0 0 80 80' xmlns='http://w3.org id='g1' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' stop-color='%23ffffff'/%3E%3Cstop offset='50%25' stop-color='%2394a3b8'/%3E%3Cstop offset='100%25' stop-color='%23334155'/%3E%3C/linearGradient%3E%3ClinearGradient id='g2' x1='100%25' y1='0%25' x2='0%25' y2='100%25'%3E%3Cstop offset='0%25' stop-color='%23ffffff'/%3E%3Cstop offset='50%25' stop-color='%2394a3b8'/%3E%3Cstop offset='100%25' stop-color='%23334155'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='80' height='80' fill='%23e2e8f0'/%3E%3Cg transform='translate(20, 20) rotate(-45)'%3E%3Cellipse cx='0' cy='-4.5' rx='14' ry='2.3' fill='url(%23g1)' stroke='%23475569' stroke-width='0.8'/%3E%3Cellipse cx='0' cy='4.5' rx='14' ry='2.3' fill='url(%23g1)' stroke='%23475569' stroke-width='0.8'/%3E%3C/g%3E%3Cg transform='translate(60, 20) rotate(45)'%3E%3Cellipse cx='0' cy='-4.5' rx='14' ry='2.3' fill='url(%23g2)' stroke='%23475569' stroke-width='0.8'/%3E%3Cellipse cx='0' cy='4.5' rx='14' ry='2.3' fill='url(%23g2)' stroke='%23475569' stroke-width='0.8'/%3E%3C/g%3E%3Cg transform='translate(20, 60) rotate(45)'%3E%3Cellipse cx='0' cy='-4.5' rx='14' ry='2.3' fill='url(%23g2)' stroke='%23475569' stroke-width='0.8'/%3E%3Cellipse cx='0' cy='4.5' rx='14' ry='2.3' fill='url(%23g2)' stroke='%23475569' stroke-width='0.8'/%3E%3C/g%3E%3Cg transform='translate(60, 60) rotate(-45)'%3E%3Cellipse cx='0' cy='-4.5' rx='14' ry='2.3' fill='url(%23g1)' stroke='%23475569' stroke-width='0.8'/%3E%3Cellipse cx='0' cy='4.5' rx='14' ry='2.3' fill='url(%23g1)' stroke='%23475569' stroke-width='0.8'/%3E%3C/g%3E%3C/svg%3E")`,
     backgroundRepeat: 'repeat',
     fontFamily: 'system-ui, -apple-system, sans-serif',
     padding: '16px',
@@ -115,8 +108,9 @@ const styles = {
     backgroundColor: '#ffffff',
     padding: '32px 24px',
     borderRadius: '10px',
+    border: '1px solid #cbd5e1',
     borderTop: '6px solid #eab308',
-    boxShadow: '0 10px 25px rgba(0,0,0,0.45)',
+    boxShadow: '0 14px 30px rgba(15, 23, 42, 0.28)',
     width: '100%',
     maxWidth: '400px',
   },
