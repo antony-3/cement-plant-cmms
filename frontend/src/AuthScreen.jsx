@@ -16,7 +16,7 @@ export default function AuthScreen({ onLoginSuccess }) {
     setError('');
     setLoading(true);
 
-    const endpoint = isRegistering ? '/register' : '/login';
+  const endpoint = isRegistering ? '/register' : '/login';
 
     try {
       const response = await axios.post(`${API_URL}${endpoint}`, {
@@ -33,6 +33,23 @@ export default function AuthScreen({ onLoginSuccess }) {
       setLoading(false);
     }
   };
+
+  const handleDemoLogin = async (demoEmpNumber, demoPassword) => {
+    setError('');
+    setLoading(true);
+    try {
+      const response = await axios.post(`${API_URL}/login`, {
+        employee_number: demoEmpNumber,
+        password: demoPassword,
+      });
+      onLoginSuccess(response.data);
+    } catch (err) {
+      setError(err.response?.data?.detail || 'Demo login failed. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
 
   return (
     <div style={styles.container}>
@@ -85,6 +102,28 @@ export default function AuthScreen({ onLoginSuccess }) {
             {isRegistering ? 'Log In here' : 'Register with Employee #'}
           </span>
         </p>
+        {/* Quick Demo Access for Clients & Recruiters */}
+        <div style={styles.demoSection}>
+          <p style={styles.demoTitle}>⚡ Instant Demo Access</p>
+          <div style={styles.demoRow}>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => handleDemoLogin('EMP-120', 'Tech@Plant120')}
+              style={styles.demoBtnTech}
+            >
+              🔧 Log in as Technician
+            </button>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => handleDemoLogin('EMP-121', 'HOD@Plant121')}
+              style={styles.demoBtnHod}
+            >
+              👔 Log in as HOD
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );
@@ -160,5 +199,46 @@ const styles = {
   },
   toggleText: { marginTop: '20px', fontSize: '14px', color: '#475569', textAlign: 'center' },
   link: { color: '#0284c7', fontWeight: '600', cursor: 'pointer', textDecoration: 'underline' },
+  
+  demoSection: {
+    marginTop: '20px',
+    paddingTop: '16px',
+    borderTop: '1px dashed #cbd5e1',
+  },
+  demoTitle: {
+    margin: '0 0 10px 0',
+    fontSize: '12px',
+    fontWeight: '700',
+    color: '#64748b',
+    textAlign: 'center',
+    textTransform: 'uppercase',
+    letterSpacing: '0.5px',
+  },
+  demoRow: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '8px',
+  },
+  demoBtnTech: {
+    padding: '10px',
+    backgroundColor: '#f1f5f9',
+    color: '#0f172a',
+    border: '1px solid #cbd5e1',
+    borderRadius: '6px',
+    fontSize: '14px',
+    fontWeight: '600',
+    cursor: 'pointer',
+  },
+  demoBtnHod: {
+    padding: '10px',
+    backgroundColor: '#fef9c3',
+    color: '#854d0e',
+    border: '1px solid #fde047',
+    borderRadius: '6px',
+    fontSize: '14px',
+    fontWeight: '700',
+    cursor: 'pointer',
+  },
+
 };
 
