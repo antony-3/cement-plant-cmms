@@ -1,17 +1,17 @@
 import { useState, useEffect } from 'react';
 import axios from 'axios';
 import { styles } from './dashboardStyles';
+import SopCard from './SopCard';
 
 const API_URL = import.meta.env.VITE_API_URL || 'https://hidden-lab-4c97cement-api-proxy.anthonymaswan.workers.dev';
-
 
 export default function SopLibrary({ user }) {
   const [sops, setSops] = useState([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(false);
 
-  // Form states for adding a new SOP
   const [showForm, setShowForm] = useState(false);
+  const [editingSopId, setEditingSopId] = useState(null);
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('MILL OPERATIONS');
   const [objective, setObjective] = useState('');
@@ -51,32 +51,70 @@ export default function SopLibrary({ user }) {
     fetchSops(val);
   };
 
-  const handleCreateSop = async (e) => {
+  const resetForm = () => {
+    setTitle('');
+    setCategory('MILL OPERATIONS');
+    setObjective('');
+    setPreChecks('');
+    setSteps('');
+    setEditingSopId(null);
+    setShowForm(false);
+  };
+
+  const handleSaveSop = async (e) => {
     e.preventDefault();
     try {
-      await axios.post(`${API_URL}/sops`, {
-        title,
-        category,
-        objective,
-        pre_checks: preChecks || null,
-        steps,
-        created_by: user.employee_number,
-      });
-
-      setTitle('');
-      setObjective('');
-      setPreChecks('');
-      setSteps('');
-      setShowForm(false);
+      if (editingSopId) {
+        await axios.put(`${API_URL}/sops/${editingSopId}`, {
+          title,
+          category,
+          objective,
+          pre_checks: preChecks || null,
+          steps,
+          updated_by: user.employee_number,
+        });
+      } else {
+        await axios.post(`${API_URL}/sops`, {
+          title,
+          category,
+          objective,
+          pre_checks: preChecks || null,
+          steps,
+          created_by: user.employee_number,
+        });
+      }
+      resetForm();
       fetchSops(search);
     } catch (err) {
-      alert(err.response?.data?.detail || 'Failed to publish SOP');
+      alert(err.response?.data?.detail || 'Failed to save SOP');
+    }
+  };
+
+  const handleEditClick = (sop) => {
+    setEditingSopId(sop.sop_id);
+    setTitle(sop.title);
+    setCategory(sop.category);
+    setObjective(sop.objective);
+    setPreChecks(sop.pre_checks ? sop.pre_checks.replace(/\\n/g, '\n') : '');
+    setSteps(sop.steps ? sop.steps.replace(/\\n/g, '\n') : '');
+    setShowForm(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleDeleteSop = async (sopId, sopTitle) => {
+    if (!window.confirm(`Are you sure you want to delete "${sopTitle}"?`)) return;
+    try {
+      await axios.delete(`${API_URL}/sops/${sopId}`, {
+        params: { user_emp: user.employee_number },
+      });
+      fetchSops(search);
+    } catch (err) {
+      alert(err.response?.data?.detail || 'Failed to delete SOP');
     }
   };
 
   return (
     <div style={{ maxWidth: '1100px', margin: '0 auto', padding: '12px', width: '100%' }}>
-      {/* Top Bar: Search & Add SOP Button */}
       <div style={{ ...styles.card, marginBottom: '16px' }}>
         <div
           style={{
@@ -90,7 +128,10 @@ export default function SopLibrary({ user }) {
         >
           <h3 style={{ margin: 0 }}>📖 Standard Operating Procedures (SOPs)</h3>
           {canCreateSop && (
-            <button onClick={() => setShowForm(!showForm)} style={styles.submitBtn}>
+            <button
+              onClick={() => (showForm ? resetForm() : setShowForm(true))}
+              style={styles.submitBtn}
+            >
               {showForm ? '✖ Cancel' : '➕ Publish New SOP'}
             </button>
           )}
@@ -104,10 +145,9 @@ export default function SopLibrary({ user }) {
           style={{ ...styles.searchInput, width: '100%', boxSizing: 'border-box' }}
         />
 
-        {/* Collapsible Form for HODs / Engineers / Supervisors */}
         {canCreateSop && showForm && (
           <form
-            onSubmit={handleCreateSop}
+            onSubmit={handleSaveSop}
             style={{
               ...styles.form,
               marginTop: '16px',
@@ -130,7 +170,7 @@ export default function SopLibrary({ user }) {
             >
               <option value="MILL OPERATIONS">MILL OPERATIONS</option>
               <option value="INSTRUMENTATION">INSTRUMENTATION</option>
-              <option value="POWER & BACKUP">POWER & BACKUP</option>
+              <option value="POWER & BACKUP">POWER &amp; BACKUP</option>
               <option value="SAFETY / LOTO">SAFETY / LOTO</option>
             </select>
             <textarea
@@ -157,13 +197,12 @@ export default function SopLibrary({ user }) {
               style={styles.input}
             />
             <button type="submit" style={styles.resolveBtn}>
-              Save & Publish SOP
+              {editingSopId ? 'Update SOP' : 'Save & Publish SOP'}
             </button>
           </form>
         )}
       </div>
 
-      {/* SOP Card Grid */}
       {loading ? (
         <p>Loading procedures...</p>
       ) : sops.length === 0 ? (
@@ -177,85 +216,13 @@ export default function SopLibrary({ user }) {
           }}
         >
           {sops.map((sop) => (
-            <div
+            <SopCard
               key={sop.sop_id}
-              style={{
-                ...styles.card,
-                borderTop: '5px solid #0284c7',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                wordBreak: 'break-word',
-              }}
-            >
-              <div>
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    flexWrap: 'wrap',
-                    gap: '6px',
-                    marginBottom: '8px',
-                  }}
-                >
-                  <span style={styles.tagPlanned}>{sop.category}</span>
-                  <span style={{ fontSize: '12px', color: '#64748b' }}>SOP #{sop.sop_id}</span>
-                </div>
-
-                <h3 style={{ margin: '0 0 8px 0', color: '#0f172a' }}>{sop.title}</h3>
-                <p style={{ fontSize: '14px', color: '#334155', margin: '0 0 12px 0' }}>
-                  <strong>Objective:</strong> {sop.objective}
-                </p>
-
-                {sop.pre_checks && (
-                  <div
-                    style={{
-                      backgroundColor: '#fef9c3',
-                      borderLeft: '4px solid #eab308',
-                      padding: '10px',
-                      borderRadius: '4px',
-                      marginBottom: '12px',
-                      fontSize: '13px',
-                      whiteSpace: 'pre-line',
-                      color: '#713f12',
-                    }}
-                  >
-                    <strong>⚠️ Pre-Checks & Safety:</strong>
-                    <div style={{ marginTop: '4px' }}>{sop.pre_checks.replace(/\\n/g, '\n')}</div>
-                  </div>
-                )}
-
-                <div
-                  style={{
-                    backgroundColor: '#f8fafc',
-                    padding: '12px',
-                    borderRadius: '6px',
-                    fontSize: '14px',
-                    lineHeight: '1.6',
-                    whiteSpace: 'pre-line',
-                    color: '#1e293b',
-                  }}
-                >
-                  <strong>📋 Procedure:</strong>
-                  <div style={{ marginTop: '6px' }}>{sop.steps.replace(/\\n/g, '\n')}</div>
-                </div>
-              </div>
-
-              <div
-                style={{
-                  ...styles.metaLine,
-                  marginTop: '14px',
-                  paddingTop: '10px',
-                  borderTop: '1px solid #e2e8f0',
-                }}
-              >
-                <span>
-                  Verified by: <strong>{sop.author_name || sop.created_by}</strong> (
-                  {sop.author_role || 'Staff'})
-                </span>
-              </div>
-            </div>
+              sop={sop}
+              canEdit={canCreateSop}
+              onEdit={handleEditClick}
+              onDelete={handleDeleteSop}
+            />
           ))}
         </div>
       )}
