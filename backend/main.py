@@ -6,6 +6,7 @@ from database import get_db
 from auth import hash_password, verify_password
 from typing import Optional
 from fastapi.middleware.cors import CORSMiddleware
+from datetime import datetime, timezone
 
 
 app = FastAPI(title="Plant Maintenance & Breakdown API")
@@ -53,6 +54,14 @@ class SopUpdate(BaseModel):
     objective: str
     pre_checks: Optional[str] = None
     steps: str
+    updated_by: str
+
+class TaskUpdate(BaseModel):
+    equipment_name: str
+    equipment_code: Optional[str] = None
+    description: str
+    root_cause: Optional[str] = None
+    action_taken: Optional[str] = None
     updated_by: str
 
 
@@ -243,6 +252,110 @@ async def complete_task(task_id: int, data: TaskComplete, db: Session = Depends(
 
     return{"message" : f"Task #{task_id} marked as COMPLETED"}
 
+@app.put("/tasks/{task_id}")
+async def update_task(task_id: int, task: TaskUpdate, db: Session=Depends(get_db)):
+    editor_id = task.updated_by.strip().upper()
+    role = db.execute(
+        text("SELECT role FROM employees WHERE employee_number = :emp"),
+        {"emp": editor_id},
+    ).scalar()
+
+    existing = db.execute(
+        text("SELECT task_type, created_by, created_at FROM maintenance_tasks WHERE task_id = :tid"),
+        {"tid": task_id},
+    ).fetchone()
+
+    if not existing:
+        raise HTTPException(status_code=404, detail="Task not found")
+
+    leadership = [
+        "HOD",
+        "ELECTRICAL ENGINEER",
+        "INSTRUMENTATION ENGINEER",
+        "ELECTRICAL SUPERVISOR",
+        "INSTRUMENTATION SUPERVISOR"
+    ]
+
+    is_leader = role in leadership
+    is_creator = existing.created_by == editor_id
+
+    if not is_leader and not is_creator:
+        raise HTTPException(status_code=403, detail="You can only edit your own breakdown logs.")
+    
+    if not is_leader and existing.created_at:
+        created_dt =  existing.created_at
+        if created_dt.tzinfo is None:
+            created_dt = created_dt.replace(tzinfo=timezone.utc)
+        hours_elapsed = (datetime.now(timezone.utc) - created_dt).total_seconds() / 3600
+        if hours_elapsed > 24: 
+            raise HTTPException(status_code=403, detail="24-hour edit window has expired. Contact an Engineer or HOD.")
+
+    code_clean = task.equipment_code.strip().upper() if task.equipment_code else None
+
+    db.execute(
+        text(
+             """
+            UPDATE maintenance_tasks
+            SET equipment_name = :eq_name,
+                equipment_code = :eq_code,
+                description = :desc,
+                root_cause = :rc,
+                action_taken = :act,
+                updated_by = :upd_by,
+                updated_at = NOW()
+            WHERE task_id = :tid
+            """
+        ),
+
+        {
+            "eq_name": task.equipment_name,
+            "eq_code": code_clean,
+            "desc": task.description,
+            "rc": task.root_cause,
+            "act": task.action_taken,
+            "upd_by": editor_id,
+            "tid": task_id,
+        },
+
+    )
+
+    db.commit()
+    return {"message": f"Task #{task_id} updated successfully."}
+
+@app.delete("/tasks/{task_id}")
+async def delete_planned_task(task_id: int, user_emp: str, db: Session = Depends(get_db)):
+    deleter_id = user_emp.strip().upper()
+    role = db.execute(
+        text("SELECT role FROM employees WHERE employee_number = :emp"),
+        {"emp": deleter_id},
+    ).scalar()
+
+    leadership =[
+        "HOD",
+        "ELECTRICAL ENGINEER",
+        "INSTRUMENTATION ENGINEER",
+        "ELECTRICAL SUPERVISOR",
+        "INSTRUMENTATION SUPERVISOR",
+    ]
+
+    if role not in leadership:
+        raise HTTPException(status_code=403, detail="Only HODs, Engineers, or Supervisors can cancel planned tasks.")
+    
+    existing = db.execute(
+        text("SELECT task_type, status FROM maintenance_tasks WHERE task_id = :tid"),
+        {"tid": task_id},
+    ).fetchone()
+
+    if not existing:
+        raise HTTPException(status_code=404, detail="Task not found.")
+    if existing.task_type == "BREAKDOWN":
+        raise HTTPException(status_code=403, detail="Breakdown logs are permanent and cannot be deleted.")
+    if existing.status != "PENDING":
+        raise HTTPException(status_code=400, detail="Only pending planned tasks can be deleted.")
+    
+    db.execute(text("DELETE FROM maintenance_tasks WHERE task_id = :tid"), {"tid": task_id})
+    db.commit()
+    return{"message": f"Planned task #{task_id} deleted."}
 
 @app.get("/sops")
 async def get_sops(search: Optional[str] = None, db: Session = Depends(get_db)):
