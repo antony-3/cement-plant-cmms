@@ -192,7 +192,7 @@ async def get_tasks(search:Optional[str] = None, db:Session=Depends(get_db)):
     return {"tasks" : tasks}
 
 @app.post("/tasks")
-async def create_task(task:TaskCreate, db:Session=Depends(get_db)):
+async def create_task(task: TaskCreate, db: Session = Depends(get_db)):
     t_type = task.task_type.strip().upper()
     if t_type not in ["PLANNED", "BREAKDOWN"]:
         raise HTTPException(status_code=400, detail="task_type must be PLANNED or BREAKDOWN")
@@ -205,86 +205,51 @@ async def create_task(task:TaskCreate, db:Session=Depends(get_db)):
             "ELECTRICAL ENGINEER",
             "INSTRUMENTATION ENGINEER",
             "ELECTRICAL SUPERVISOR",
-            "INSTRUMENTATION SUPERVISOR"
+            "INSTRUMENTATION SUPERVISOR",
         ]
 
         if creator_role not in allowed_planners:
             raise HTTPException(status_code=403, detail="Only HODs, Engineers, or Supervisors can log Planned Work.")
 
-        if task.task_type == "BREAKDOWN":
-            if not task.root_cause or not task.root_cause.strip():
-                raise HTTPException(status_code=400, detail="Root cause is required before logging a breakdown.")
-            if not task.action_taken or not task.action_taken.strip():
-                raise HTTPException(status_code=400, detail="Solution / action taken is required—log breakdowns only after resolving the fault.")
-
+    if t_type == "BREAKDOWN":
+        if not task.root_cause or not task.root_cause.strip():
+            raise HTTPException(status_code=400, detail="Root cause is required before logging a breakdown.")
+        if not task.action_taken or not task.action_taken.strip():
+            raise HTTPException(status_code=400, detail="Solution / action taken is required—log breakdowns only after resolving the fault.")
+        task.status = "COMPLETED"
 
     resolved_clause = "NOW()" if task.status == "COMPLETED" else "NULL"
 
-    query = text(f"""
+    query = text(
+        f"""
         INSERT INTO maintenance_tasks
         (task_type, equipment_id, equipment_name, description, assigned_to, created_by, status, root_cause, action_taken, resolved_at, photo_url)
         VALUES
         (:t_type, :eq_id, :eq_name, :desc, :assigned, :creator, :status, :cause, :action, {resolved_clause}, :photo_url)
         RETURNING task_id
-""")
-
-    new_id = db.execute(query, {
-        "t_type": t_type,
-        "eq_id": task.equipment_id,
-        "eq_name": task.equipment_name,
-        "desc": task.description,
-        "assigned": task.assigned_to,
-        "creator": task.created_by.strip().upper(),
-        "status": task.status,
-        "cause": task.root_cause,
-        "action": task.action_taken,
-        "photo_url": task.photo_url
-    }).scalar()
-
-    db.commit()
-
-    return {"message": "Maintenance task logged successfully!", "task_id":new_id}
-
-@app.put("/tasks/{task_id}/complete")
-async def complete_task(task_id: int, data: TaskComplete, db: Session = Depends(get_db)):
-    query = text(
         """
-        UPDATE maintenance_tasks
-        SET status = 'COMPLETED',
-            root_cause = :cause,
-            action_taken = :action,
-            resolved_at = NOW()
-        WHERE task_id = :tid
-        RETURNING task_id
-"""
-)
-    task_row = db.execute(
-        text("SELECT task_type, assigned_to FROM maintenance_tasks WHERE task_id = :tid"),
-        {"tid": task_id}
-    ).fetchone()
+    )
 
-    if not task_row:
-        raise HTTPException(status_code=404, detail="Task not found.")
-
-    completer_id = data.completed_by.strip().upper()
-    if task_row.task_type == "PLANNED" and task_row.assigned_to and task_row.assigned_to != completer_id:
-        raise HTTPException(
-            status_code=403,
-            detail="Only the employee assigned to this planned task can mark it as completed.",
-        )
-
-    updated = db.execute(query, {
-        "cause" : data.root_cause,
-        "action" : data.action_taken,
-        "tid": task_id
-    }).scalar()
-
-    if not updated:
-        raise HTTPException(status_code=404, detail="Task ID not found.")
+    new_id = db.execute(
+        query,
+        {
+            "t_type": t_type,
+            "eq_id": task.equipment_id,
+            "eq_name": task.equipment_name,
+            "desc": task.description,
+            "assigned": task.assigned_to,
+            "creator": task.created_by.strip().upper(),
+            "status": task.status,
+            "cause": task.root_cause,
+            "action": task.action_taken,
+            "photo_url": task.photo_url,
+        },
+    ).scalar()
 
     db.commit()
 
-    return{"message" : f"Task #{task_id} marked as COMPLETED"}
+    return {"message": "Maintenance task logged successfully!", "task_id": new_id}
+
 
 @app.put("/tasks/{task_id}")
 async def update_task(task_id: int, task: TaskUpdate, db: Session = Depends(get_db)):
