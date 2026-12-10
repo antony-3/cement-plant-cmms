@@ -40,6 +40,7 @@ class TaskCreate(BaseModel):
 class TaskComplete(BaseModel):
     root_cause : Optional[str] = None
     action_taken : str
+    completed_by: Optional[str] = None
 
 class SopCreate(BaseModel):
     title: str
@@ -249,6 +250,40 @@ async def create_task(task: TaskCreate, db: Session = Depends(get_db)):
     db.commit()
 
     return {"message": "Maintenance task logged successfully!", "task_id": new_id}
+
+@app.put("/tasks/{task_id}/complete")
+async def complete_task(task_id: int, completion: TaskComplete, db: Session = Depends(get_db)):
+    task_row = db.execute(
+        text("SELECT task_type, assigned_to FROM maintenance_tasks WHERE task_id = :tid"),
+        {"tid": task_id},
+    ).fetchone()
+
+    if not task_row:
+        raise HTTPException(status_code=404, detail="Task not found.")
+
+    if task_row.task_type == "PLANNED" and task_row.assigned_to and completion.completed_by:
+        completer_id = completion.completed_by.strip().upper()
+        if task_row.assigned_to.strip().upper() != completer_id:
+            raise HTTPException(
+                status_code=403,
+                detail="Only the employee assigned to this planned task can mark it as completed.",
+            )
+
+    db.execute(
+        text(
+            """
+            UPDATE maintenance_tasks
+            SET status = 'COMPLETED',
+                action_taken = :act,
+                resolved_at = NOW()
+            WHERE task_id = :tid
+            """
+        ),
+        {"act": completion.action_taken, "tid": task_id},
+    )
+    db.commit()
+    return {"message": f"Task #{task_id} marked as completed!"}
+
 
 
 @app.put("/tasks/{task_id}")
