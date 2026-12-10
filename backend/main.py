@@ -237,7 +237,8 @@ async def create_task(task:TaskCreate, db:Session=Depends(get_db)):
         "creator": task.created_by.strip().upper(),
         "status": task.status,
         "cause": task.root_cause,
-        "action": task.action_taken
+        "action": task.action_taken,
+        "photo_url": task.photo_url
     }).scalar()
 
     db.commit()

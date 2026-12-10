@@ -6,7 +6,6 @@ import TaskCard from './TaskCard';
 import { styles } from './dashboardStyles';
 
 const API_URL = import.meta.env.VITE_API_URL || 'https://hidden-lab-4c97cement-api-proxy.anthonymaswan.workers.dev';
-
 export default function Dashboard({ user, onLogout }) {
   const [tasks, setTasks] = useState([]);
   const [search, setSearch] = useState('');
@@ -21,14 +20,11 @@ export default function Dashboard({ user, onLogout }) {
     'INSTRUMENTATION SUPERVISOR',
   ].includes(user.role);
 
-  const fetchTasks = async (query = '') => {
+  const fetchTasks = async () => {
     setLoading(true);
     try {
-      const url = query
-        ? `${API_URL}/tasks?search=${encodeURIComponent(query)}`
-        : `${API_URL}/tasks`;
-      const res = await axios.get(url);
-      setTasks(res.data.tasks);
+      const res = await axios.get(`${API_URL}/tasks`);
+      setTasks(res.data.tasks || []);
     } catch (err) {
       console.error('Error fetching tasks:', err);
     } finally {
@@ -40,11 +36,27 @@ export default function Dashboard({ user, onLogout }) {
     fetchTasks();
   }, []);
 
-  const handleSearch = (e) => {
-    const val = e.target.value;
-    setSearch(val);
-    fetchTasks(val);
-  };
+  const filteredTasks = tasks.filter((t) => {
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    const eqCode = (t.equipment_id || t.equipment_code || '').toLowerCase();
+    const eqName = (t.equipment_name || '').toLowerCase();
+    const desc = (t.description || '').toLowerCase();
+    const cause = (t.root_cause || '').toLowerCase();
+    const action = (t.action_taken || '').toLowerCase();
+    const creator = (t.creator_name || t.created_by || '').toLowerCase();
+    const assignee = (t.assigned_name || t.assigned_to || '').toLowerCase();
+
+    return (
+      eqCode.includes(q) ||
+      eqName.includes(q) ||
+      desc.includes(q) ||
+      cause.includes(q) ||
+      action.includes(q) ||
+      creator.includes(q) ||
+      assignee.includes(q)
+    );
+  });
 
   return (
     <div style={styles.page}>
@@ -90,33 +102,33 @@ export default function Dashboard({ user, onLogout }) {
         <SopLibrary user={user} />
       ) : (
         <div style={styles.grid}>
-          <TaskForm user={user} onTaskCreated={() => fetchTasks(search)} />
+          <TaskForm user={user} onTaskCreated={fetchTasks} />
 
           <div style={styles.card}>
             <div style={styles.feedHeader}>
               <h3 style={{ margin: 0 }}>📚 Plant Knowledge Base &amp; Task Log</h3>
               <input
-                type="text"
+                type="search"
                 placeholder="🔍 Search tag ID, equipment, fault, or solution..."
                 value={search}
-                onChange={handleSearch}
+                onChange={(e) => setSearch(e.target.value)}
                 style={styles.searchInput}
               />
             </div>
 
             {loading ? (
               <p>Loading plant records...</p>
-            ) : tasks.length === 0 ? (
+            ) : filteredTasks.length === 0 ? (
               <p style={{ color: '#64748b' }}>No matching records found.</p>
             ) : (
               <div style={styles.taskList}>
-                {tasks.map((t) => (
+                {filteredTasks.map((t) => (
                   <TaskCard
                     key={t.task_id}
                     task={t}
                     user={user}
                     isLeader={isLeader}
-                    onRefresh={() => fetchTasks(search)}
+                    onRefresh={fetchTasks}
                   />
                 ))}
               </div>
