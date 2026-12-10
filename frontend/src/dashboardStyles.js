@@ -91,6 +91,8 @@ export const styles = {
     fontSize: '14px',
     fontFamily: 'inherit',
     width: '100%',
+    boxSizing: 'border-box',
+    resize: 'none',
     backgroundColor: '#ffffff',
     color: '#0f172a',
   },
