@@ -5,7 +5,7 @@ import TaskForm from './TaskForm';
 import SopLibrary from './SopLibrary';
 
 
-const API_URL = import.meta.env.VITE_API_URL || 'https://cement-plant-cmms-api.onrender.com';
+const API_URL = import.meta.env.VITE_API_URL || 'https://hidden-lab-4c97cement-api-proxy.anthonymaswan.workers.dev';
 
 
 export default function Dashboard({ user, onLogout }) {

@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import axios from 'axios';
 import { styles } from './dashboardStyles';
 
-const API_URL = import.meta.env.VITE_API_URL || 'https://cement-plant-cmms-api.onrender.com';
+const API_URL = import.meta.env.VITE_API_URL || 'https://hidden-lab-4c97cement-api-proxy.anthonymaswan.workers.dev';
 
 
 export default function SopLibrary({ user }) {
