@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react';
 import axios from 'axios';
+import { supabase } from './supabaseClient';
 import { styles } from './dashboardStyles';
 
-const API_URL = import.meta.env.VITE_API_URL || 'https://hidden-lab-4c97cement-api-proxy.anthonymaswan.workers.dev';
+const API_URL = import.meta.env.VITE_API_URL || 'https://workers.dev';
 
 export default function TaskForm({ user, onTaskCreated }) {
   const [taskType, setTaskType] = useState('BREAKDOWN');
@@ -14,6 +15,9 @@ export default function TaskForm({ user, onTaskCreated }) {
   const [assignedTo, setAssignedTo] = useState('');
   const [employees, setEmployees] = useState([]);
 
+  const [photoFile, setPhotoFile] = useState(null);
+  const [uploading, setUploading] = useState(false);
+
   const canAssignPlanned = [
     'HOD',
     'ELECTRICAL ENGINEER',
@@ -23,6 +27,7 @@ export default function TaskForm({ user, onTaskCreated }) {
   ].includes(user.role);
 
   useEffect(() => {
+    if (!canAssignPlanned) return;
     const fetchEmployees = async () => {
       try {
         const res = await axios.get(`${API_URL}/employees`);
@@ -34,11 +39,31 @@ export default function TaskForm({ user, onTaskCreated }) {
       }
     };
     fetchEmployees();
-  }, []);
+  }, [canAssignPlanned]);
 
   const handleCreateTask = async (e) => {
     e.preventDefault();
+    setUploading(true);
+    let uploadedPhotoUrl = null;
+
     try {
+      if (taskType === 'BREAKDOWN' && photoFile) {
+        const fileExt = photoFile.name.split('.').pop();
+        const fileName = `${Date.now()}-${Math.random().toString(36).substring(2, 8)}.${fileExt}`;
+
+        const { error: uploadError } = await supabase.storage
+          .from('breakdown-photos')
+          .upload(fileName, photoFile);
+
+        if (uploadError) throw uploadError;
+
+        const { data: urlData } = supabase.storage
+          .from('breakdown-photos')
+          .getPublicUrl(fileName);
+
+        uploadedPhotoUrl = urlData.publicUrl;
+      }
+
       await axios.post(`${API_URL}/tasks`, {
         task_type: taskType,
         equipment_name: equipmentName,
@@ -49,6 +74,7 @@ export default function TaskForm({ user, onTaskCreated }) {
         action_taken: taskType === 'BREAKDOWN' ? actionTaken || null : null,
         assigned_to: taskType === 'PLANNED' ? assignedTo || null : null,
         created_by: user.employee_number,
+        photo_url: uploadedPhotoUrl,
       });
 
       setEquipmentName('');
@@ -57,9 +83,12 @@ export default function TaskForm({ user, onTaskCreated }) {
       setRootCause('');
       setActionTaken('');
       setAssignedTo('');
+      setPhotoFile(null);
       onTaskCreated();
     } catch (err) {
-      alert(err.response?.data?.detail || 'Failed to log task');
+      alert(err.message || err.response?.data?.detail || 'Failed to log task');
+    } finally {
+      setUploading(false);
     }
   };
 
@@ -73,13 +102,15 @@ export default function TaskForm({ user, onTaskCreated }) {
         >
           🚨 Breakdown Log
         </button>
-        <button
-          type="button"
-          onClick={() => setTaskType('PLANNED')}
-          style={taskType === 'PLANNED' ? styles.activeTabBlue : styles.tab}
-        >
-          📅 Planned Work
-        </button>
+        {canAssignPlanned && (
+          <button
+            type="button"
+            onClick={() => setTaskType('PLANNED')}
+            style={taskType === 'PLANNED' ? styles.activeTabBlue : styles.tab}
+          >
+            📅 Planned Work
+          </button>
+        )}
       </div>
 
       <form onSubmit={handleCreateTask} style={styles.form}>
@@ -127,33 +158,48 @@ export default function TaskForm({ user, onTaskCreated }) {
               rows={2}
               style={styles.input}
             />
+            <div style={{ backgroundColor: '#f8fafc', padding: '10px', borderRadius: '6px', border: '1px dashed #cbd5e1' }}>
+              <label style={{ ...styles.label, display: 'block', marginBottom: '6px' }}>
+                📸 Attach Fault / Equipment Photo (Optional):
+              </label>
+              <input
+                type="file"
+                accept="image/*"
+                capture="environment"
+                onChange={(e) => setPhotoFile(e.target.files?.[0] || null)}
+                style={{ fontSize: '13px', width: '100%' }}
+              />
+              {photoFile && (
+                <span style={{ fontSize: '12px', color: '#0284c7', display: 'block', marginTop: '4px' }}>
+                  Selected: {photoFile.name}
+                </span>
+              )}
+            </div>
           </div>
         ) : (
           <div>
             <label style={styles.label}>Assign Technician / Engineer:</label>
-            {canAssignPlanned ? (
-              <select
-                value={assignedTo}
-                onChange={(e) => setAssignedTo(e.target.value)}
-                style={{ ...styles.input, marginTop: '4px' }}
-              >
-                <option value="">-- Unassigned / Open --</option>
-                {(employees || []).map((emp) => (
-                  <option key={emp.employee_number} value={emp.employee_number}>
-                    {emp.full_name} ({emp.role})
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <p style={{ fontSize: '12px', color: '#64748b', margin: '4px 0 0 0' }}>
-                Only HODs, Engineers, or Supervisors can assign planned tasks to other staff.
-              </p>
-            )}
+            <select
+              value={assignedTo}
+              onChange={(e) => setAssignedTo(e.target.value)}
+              style={{ ...styles.input, marginTop: '4px' }}
+            >
+              <option value="">-- Unassigned / Open --</option>
+              {(employees || []).map((emp) => (
+                <option key={emp.employee_number} value={emp.employee_number}>
+                  {emp.full_name} ({emp.role})
+                </option>
+              ))}
+            </select>
           </div>
         )}
 
-        <button type="submit" style={styles.submitBtn}>
-          {taskType === 'BREAKDOWN' ? '🚨 Log Breakdown' : '📅 Schedule Planned Task'}
+        <button type="submit" disabled={uploading} style={styles.submitBtn}>
+          {uploading
+            ? '⏳ Uploading & Saving...'
+            : taskType === 'BREAKDOWN'
+            ? '🚨 Log Breakdown'
+            : '📅 Schedule Planned Task'}
         </button>
       </form>
     </div>

@@ -35,6 +35,7 @@ class TaskCreate(BaseModel):
     status : Optional[str] = "PENDING"
     root_cause : Optional[str] = None
     action_taken : Optional[str] = None
+    photo_url: Optional[str] = None
 
 class TaskComplete(BaseModel):
     root_cause : Optional[str] = None
@@ -152,26 +153,36 @@ async def get_tasks(search:Optional[str] = None, db:Session=Depends(get_db)):
     if search:
         query = text(
             """
-            SELECT t.*, e.full_name AS assigned_name
+            SELECT t.*, 
+                   e.full_name AS assigned_name,
+                   c.full_name AS creator_name,
+                   u.full_name AS editor_name
             FROM maintenance_tasks t 
             LEFT JOIN employees e ON t.assigned_to = e.employee_number
+            LEFT JOIN employees c ON t.created_by = c.employee_number
+            LEFT JOIN employees u ON t.updated_by = u.employee_number
             WHERE t.equipment_name ILIKE :kw
                 OR t.equipment_id ILIKE :kw
                 OR t.description ILIKE :kw
                 OR t.root_cause ILIKE :kw
                 OR t.action_taken ILIKE :kw
                 OR e.full_name ILIKE :kw
+                OR c.full_name ILIKE :kw
             ORDER BY t.created_at DESC
             """
         )
         result = db.execute(query, {"kw": f"%{search}%"})
     else:
         query = text(
-
             """
-            SELECT t.*, e.full_name AS assigned_name
-            FROM maintenance_tasks t
+            SELECT t.*, 
+                   e.full_name AS assigned_name,
+                   c.full_name AS creator_name,
+                   u.full_name AS editor_name
+            FROM maintenance_tasks t 
             LEFT JOIN employees e ON t.assigned_to = e.employee_number
+            LEFT JOIN employees c ON t.created_by = c.employee_number
+            LEFT JOIN employees u ON t.updated_by = u.employee_number
             ORDER BY t.created_at DESC
             """
         )
@@ -204,9 +215,9 @@ async def create_task(task:TaskCreate, db:Session=Depends(get_db)):
 
     query = text(f"""
         INSERT INTO maintenance_tasks
-        (task_type, equipment_id, equipment_name, description, assigned_to, created_by, status, root_cause, action_taken, resolved_at)
+        (task_type, equipment_id, equipment_name, description, assigned_to, created_by, status, root_cause, action_taken, resolved_at, photo_url)
         VALUES
-        (:t_type, :eq_id, :eq_name, :desc, :assigned, :creator, :status, :cause, :action, {resolved_clause})
+        (:t_type, :eq_id, :eq_name, :desc, :assigned, :creator, :status, :cause, :action, {resolved_clause}, :photo_url)
         RETURNING task_id
 """)
 
@@ -239,6 +250,21 @@ async def complete_task(task_id: int, data: TaskComplete, db: Session = Depends(
         RETURNING task_id
 """
 )
+    task_row = db.execute(
+        text("SELECT task_type, assigned_to FROM maintenance_tasks WHERE task_id = :tid"),
+        {"tid": task_id}
+    ).fetchone()
+
+    if not task_row:
+        raise HTTPException(status_code=404, detail="Task not found.")
+
+    completer_id = data.completed_by.strip().upper()
+    if task_row.task_type == "PLANNED" and task_row.assigned_to and task_row.assigned_to != completer_id:
+        raise HTTPException(
+            status_code=403,
+            detail="Only the employee assigned to this planned task can mark it as completed.",
+        )
+
     updated = db.execute(query, {
         "cause" : data.root_cause,
         "action" : data.action_taken,
@@ -253,7 +279,7 @@ async def complete_task(task_id: int, data: TaskComplete, db: Session = Depends(
     return{"message" : f"Task #{task_id} marked as COMPLETED"}
 
 @app.put("/tasks/{task_id}")
-async def update_task(task_id: int, task: TaskUpdate, db: Session=Depends(get_db)):
+async def update_task(task_id: int, task: TaskUpdate, db: Session = Depends(get_db)):
     editor_id = task.updated_by.strip().upper()
     role = db.execute(
         text("SELECT role FROM employees WHERE employee_number = :emp"),
@@ -261,66 +287,69 @@ async def update_task(task_id: int, task: TaskUpdate, db: Session=Depends(get_db
     ).scalar()
 
     existing = db.execute(
-        text("SELECT task_type, created_by, created_at FROM maintenance_tasks WHERE task_id = :tid"),
+        text("SELECT task_type, status, created_by, assigned_to, created_at FROM maintenance_tasks WHERE task_id = :tid"),
         {"tid": task_id},
     ).fetchone()
 
     if not existing:
         raise HTTPException(status_code=404, detail="Task not found")
 
-    leadership = [
-        "HOD",
-        "ELECTRICAL ENGINEER",
-        "INSTRUMENTATION ENGINEER",
-        "ELECTRICAL SUPERVISOR",
-        "INSTRUMENTATION SUPERVISOR"
-    ]
+    if existing.task_type == "PLANNED" and existing.status != "COMPLETED":
+        raise HTTPException(status_code=400, detail="Pending planned tasks cannot be edited via log edit.")
 
-    is_leader = role in leadership
-    is_creator = existing.created_by == editor_id
+    is_owner = (
+        existing.created_by == editor_id
+        if existing.task_type == "BREAKDOWN"
+        else existing.assigned_to == editor_id
+    )
 
-    if not is_leader and not is_creator:
-        raise HTTPException(status_code=403, detail="You can only edit your own breakdown logs.")
-    
-    if not is_leader and existing.created_at:
-        created_dt =  existing.created_at
+    if not is_owner:
+        raise HTTPException(status_code=403, detail="Only the technician who logged this entry can edit it.")
+
+    if existing.created_at:
+        created_dt = existing.created_at
         if created_dt.tzinfo is None:
             created_dt = created_dt.replace(tzinfo=timezone.utc)
         hours_elapsed = (datetime.now(timezone.utc) - created_dt).total_seconds() / 3600
-        if hours_elapsed > 24: 
-            raise HTTPException(status_code=403, detail="24-hour edit window has expired. Contact an Engineer or HOD.")
+        if hours_elapsed > 24:
+            raise HTTPException(status_code=403, detail="24-hour edit window has expired.")
+
+    new_status = existing.status
+    if existing.task_type == "BREAKDOWN":
+        new_status = "COMPLETED" if (task.action_taken and task.action_taken.strip()) else "PENDING"
 
     code_clean = task.equipment_code.strip().upper() if task.equipment_code else None
 
     db.execute(
         text(
-             """
+            """
             UPDATE maintenance_tasks
             SET equipment_name = :eq_name,
-                equipment_code = :eq_code,
+                equipment_id = :eq_code,
                 description = :desc,
                 root_cause = :rc,
                 action_taken = :act,
+                status = :status,
                 updated_by = :upd_by,
                 updated_at = NOW()
             WHERE task_id = :tid
             """
         ),
-
         {
             "eq_name": task.equipment_name,
             "eq_code": code_clean,
             "desc": task.description,
             "rc": task.root_cause,
             "act": task.action_taken,
+            "status": new_status,
             "upd_by": editor_id,
             "tid": task_id,
         },
-
     )
 
     db.commit()
     return {"message": f"Task #{task_id} updated successfully."}
+
 
 @app.delete("/tasks/{task_id}")
 async def delete_planned_task(task_id: int, user_emp: str, db: Session = Depends(get_db)):
@@ -330,7 +359,7 @@ async def delete_planned_task(task_id: int, user_emp: str, db: Session = Depends
         {"emp": deleter_id},
     ).scalar()
 
-    leadership =[
+    leadership = [
         "HOD",
         "ELECTRICAL ENGINEER",
         "INSTRUMENTATION ENGINEER",
@@ -340,9 +369,9 @@ async def delete_planned_task(task_id: int, user_emp: str, db: Session = Depends
 
     if role not in leadership:
         raise HTTPException(status_code=403, detail="Only HODs, Engineers, or Supervisors can cancel planned tasks.")
-    
+
     existing = db.execute(
-        text("SELECT task_type, status FROM maintenance_tasks WHERE task_id = :tid"),
+        text("SELECT task_type, status, created_by FROM maintenance_tasks WHERE task_id = :tid"),
         {"tid": task_id},
     ).fetchone()
 
@@ -352,10 +381,12 @@ async def delete_planned_task(task_id: int, user_emp: str, db: Session = Depends
         raise HTTPException(status_code=403, detail="Breakdown logs are permanent and cannot be deleted.")
     if existing.status != "PENDING":
         raise HTTPException(status_code=400, detail="Only pending planned tasks can be deleted.")
-    
+    if existing.created_by != deleter_id:
+        raise HTTPException(status_code=403, detail="Only the manager who assigned this task can cancel it.")
+
     db.execute(text("DELETE FROM maintenance_tasks WHERE task_id = :tid"), {"tid": task_id})
     db.commit()
-    return{"message": f"Planned task #{task_id} deleted."}
+    return {"message": f"Planned task #{task_id} deleted."}
 
 @app.get("/sops")
 async def get_sops(search: Optional[str] = None, db: Session = Depends(get_db)):
