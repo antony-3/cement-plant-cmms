@@ -3,7 +3,7 @@ import axios from 'axios';
 import { supabase } from './supabaseClient';
 import { styles } from './dashboardStyles';
 
-const API_URL = import.meta.env.VITE_API_URL || 'https://workers.dev';
+const API_URL = import.meta.env.VITE_API_URL || 'https://hidden-lab-4c97cement-api-proxy.anthonymaswan.workers.dev';
 
 export default function TaskForm({ user, onTaskCreated }) {
   const [taskType, setTaskType] = useState('BREAKDOWN');
@@ -12,6 +12,7 @@ export default function TaskForm({ user, onTaskCreated }) {
   const [description, setDescription] = useState('');
   const [rootCause, setRootCause] = useState('');
   const [actionTaken, setActionTaken] = useState('');
+  const [isResolved, setIsResolved] = useState(false);
   const [assignedTo, setAssignedTo] = useState('');
   const [employees, setEmployees] = useState([]);
 
@@ -43,6 +44,10 @@ export default function TaskForm({ user, onTaskCreated }) {
 
   const handleCreateTask = async (e) => {
     e.preventDefault();
+    if (taskType === 'BREAKDOWN' && !isResolved) {
+      return alert('Please confirm the breakdown is resolved before logging.');
+    }
+
     setUploading(true);
     let uploadedPhotoUrl = null;
 
@@ -70,8 +75,8 @@ export default function TaskForm({ user, onTaskCreated }) {
         equipment_code: equipmentCode || null,
         equipment_id: equipmentCode || null,
         description,
-        root_cause: taskType === 'BREAKDOWN' ? rootCause || null : null,
-        action_taken: taskType === 'BREAKDOWN' ? actionTaken || null : null,
+        root_cause: taskType === 'BREAKDOWN' ? rootCause : null,
+        action_taken: taskType === 'BREAKDOWN' ? actionTaken : null,
         assigned_to: taskType === 'PLANNED' ? assignedTo || null : null,
         created_by: user.employee_number,
         photo_url: uploadedPhotoUrl,
@@ -82,6 +87,7 @@ export default function TaskForm({ user, onTaskCreated }) {
       setDescription('');
       setRootCause('');
       setActionTaken('');
+      setIsResolved(false);
       setAssignedTo('');
       setPhotoFile(null);
       onTaskCreated();
@@ -145,16 +151,18 @@ export default function TaskForm({ user, onTaskCreated }) {
         {taskType === 'BREAKDOWN' ? (
           <div style={styles.breakdownFields}>
             <textarea
-              placeholder="Root Cause (Optional if still investigating)"
+              placeholder="Root Cause (What caused the failure?) *"
               value={rootCause}
               onChange={(e) => setRootCause(e.target.value)}
+              required
               rows={2}
               style={styles.input}
             />
             <textarea
-              placeholder="Solution / Action Taken (Leave blank if still PENDING)"
+              placeholder="Solution / Action Taken (How was it fixed?) *"
               value={actionTaken}
               onChange={(e) => setActionTaken(e.target.value)}
+              required
               rows={2}
               style={styles.input}
             />
@@ -175,6 +183,31 @@ export default function TaskForm({ user, onTaskCreated }) {
                 </span>
               )}
             </div>
+
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                fontSize: '13px',
+                fontWeight: '600',
+                color: '#0f172a',
+                backgroundColor: '#fef9c3',
+                padding: '10px',
+                borderRadius: '6px',
+                border: '1px solid #fde047',
+                cursor: 'pointer',
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={isResolved}
+                onChange={(e) => setIsResolved(e.target.checked)}
+                required
+                style={{ width: '16px', height: '16px', cursor: 'pointer' }}
+              />
+              I confirm this fault is fully resolved and tested before logging *
+            </label>
           </div>
         ) : (
           <div>
@@ -194,11 +227,19 @@ export default function TaskForm({ user, onTaskCreated }) {
           </div>
         )}
 
-        <button type="submit" disabled={uploading} style={styles.submitBtn}>
+        <button
+          type="submit"
+          disabled={uploading || (taskType === 'BREAKDOWN' && !isResolved)}
+          style={{
+            ...styles.submitBtn,
+            opacity: uploading || (taskType === 'BREAKDOWN' && !isResolved) ? 0.6 : 1,
+            cursor: uploading || (taskType === 'BREAKDOWN' && !isResolved) ? 'not-allowed' : 'pointer',
+          }}
+        >
           {uploading
             ? '⏳ Uploading & Saving...'
             : taskType === 'BREAKDOWN'
-            ? '🚨 Log Breakdown'
+            ? '🚨 Log Resolved Breakdown'
             : '📅 Schedule Planned Task'}
         </button>
       </form>

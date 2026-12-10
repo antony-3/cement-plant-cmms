@@ -211,6 +211,13 @@ async def create_task(task:TaskCreate, db:Session=Depends(get_db)):
         if creator_role not in allowed_planners:
             raise HTTPException(status_code=403, detail="Only HODs, Engineers, or Supervisors can log Planned Work.")
 
+        if task.task_type == "BREAKDOWN":
+            if not task.root_cause or not task.root_cause.strip():
+                raise HTTPException(status_code=400, detail="Root cause is required before logging a breakdown.")
+            if not task.action_taken or not task.action_taken.strip():
+                raise HTTPException(status_code=400, detail="Solution / action taken is required—log breakdowns only after resolving the fault.")
+
+
     resolved_clause = "NOW()" if task.status == "COMPLETED" else "NULL"
 
     query = text(f"""
