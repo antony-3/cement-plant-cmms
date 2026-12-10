@@ -47,6 +47,14 @@ class SopCreate(BaseModel):
     steps: str
     created_by: str
 
+class SopUpdate(BaseModel):
+    title: str
+    category: str
+    objective: str
+    pre_checks: Optional[str] = None
+    steps: str
+    updated_by: str
+
 
 @app.get("/")
 async def home():
@@ -316,5 +324,82 @@ async def create_sop(sop: SopCreate, db: Session = Depends(get_db)):
 
     db.commit()
     return {"message": "SOP published successfully!", "sop_id": new_id}
+
+@app.put("/sops/{sop_id}")
+async def update_sop(sop_id: int, sop: SopUpdate, db: Session = Depends(get_db)):
+    editor_id = sop.updated_by.strip().upper()
+    role_query = text("SELECT role FROM employees WHERE employee_number = :emp")
+    editor_role = db.execute(role_query, {"emp": editor_id}).scalar()
+
+    allowed_authors = [
+        "HOD",
+        "ELECTRICAL ENGINEER",
+        "INSTRUMENTATION ENGINEER",
+        "ELECTRICAL SUPERVISOR",
+        "INSTRUMENTATION SUPERVISOR"
+    ]
+
+    if editor_role not in allowed_authors:
+        raise HTTPException(status_code=403, detail="Only HODs, Engineers, or Supervisors can edit SOPs.")
+    
+    query = text(
+        """
+        UPDATE sops
+        SET title = :title,
+            category = :cat,
+            objective = :obj,
+            pre_checks = :checks,
+            steps = :steps
+        WHERE sop_id = :sid
+        RETURNING sop_id
+        """
+    )
+
+    updated = db.execute(
+        query,
+        {
+            "title": sop.title,
+            "cat": sop.category.strip().upper(),
+            "obj": sop.objective,
+            "checks": sop.pre_checks,
+            "steps": sop.steps,
+            "sid": sop_id,
+        },
+    ).scalar()
+
+    if not updated:
+        raise HTTPException(status_code=404, detail="SOP not found")
+
+    db.commit()
+    return{"message": f"SOP #{sop_id} updated successfully"}
+
+@app.delete("/sops/{sop_id}")
+async def delete_sop(sop_id: int, user_emp: str, db: Session = Depends(get_db)):
+    delete_id = user_emp.strip().upper()
+    role_query = text("SELECT role FROM employees WHERE employee_number = :emp")
+    deleter_role = db.execute(role_query, {"emp": delete_id}).scalar()
+
+    allowed_authors = [
+        "HOD",
+        "ELECTRICAL ENGINEER",
+        "INSTRUMENTATION ENGINEER",
+        "ELECTRICAL SUPERVISOR",
+        "INSTRUMENTATION SUPERVISOR"
+    ]
+
+    if deleter_role not in allowed_authors:
+        raise HTTPException(status_code=403, detail="Only HODs, Engineers, or Supervisors can delete SOPs.")
+
+    deleted = db.execute(
+        text("DELETE FROM sops WHERE sop_id = :sid RETURNING sop_id"),
+        {"sid": sop_id},
+    ).scalar()
+
+    if not deleted:
+        raise HTTPException(status_code=404, detail="SOP not found.")
+
+    db.commit()
+    return {"message": f"SOP #{sop_id} deleted successfully"}
+
 
 
