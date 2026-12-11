@@ -5,6 +5,19 @@ import TaskEditForm from './TaskEditForm';
 
 const API_URL = import.meta.env.VITE_API_URL || 'https://hidden-lab-4c97cement-api-proxy.anthonymaswan.workers.dev';
 
+const formatDateTime = (isoString) => {
+  if (!isoString) return '';
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+};
+
 export default function TaskCard({ task, user, isLeader, onRefresh }) {
   const [completing, setCompleting] = useState(false);
   const [actionNotes, setActionNotes] = useState('');
@@ -28,7 +41,7 @@ export default function TaskCard({ task, user, isLeader, onRefresh }) {
     const ownerId = isBreakdown ? creatorEmp : assigneeEmp;
     if (!ownerId || ownerId !== currentEmp) return false;
 
-    const refTime = task.completed_at || task.created_at;
+    const refTime = task.resolved_at || task.completed_at || task.created_at;
     if (!refTime) return true;
     const hoursOld = (Date.now() - new Date(refTime).getTime()) / (1000 * 60 * 60);
     return hoursOld <= 24;
@@ -60,6 +73,9 @@ export default function TaskCard({ task, user, isLeader, onRefresh }) {
       alert(err.response?.data?.detail || 'Failed to delete planned task');
     }
   };
+
+  const loggedTime = formatDateTime(task.created_at);
+  const completedTime = formatDateTime(task.resolved_at || task.completed_at);
 
   return (
     <div
@@ -133,6 +149,7 @@ export default function TaskCard({ task, user, isLeader, onRefresh }) {
       <div style={styles.metaLine}>
         <span>
           Logged by: <strong>{task.creator_name || task.created_by}</strong>
+          {loggedTime && <span style={{ color: '#475569' }}> • 🕒 {loggedTime}</span>}
           {task.updated_by && (
             <span style={{ color: '#0284c7', marginLeft: '6px' }}>
               (Edited by {task.editor_name || task.updated_by})
@@ -142,6 +159,9 @@ export default function TaskCard({ task, user, isLeader, onRefresh }) {
         {task.task_type === 'PLANNED' && task.assigned_to && (
           <span>
             Assigned to: <strong>{task.assigned_name || task.assigned_to}</strong>
+            {task.status === 'COMPLETED' && completedTime && (
+              <span style={{ color: '#15803d' }}> • Done: {completedTime}</span>
+            )}
           </span>
         )}
       </div>
