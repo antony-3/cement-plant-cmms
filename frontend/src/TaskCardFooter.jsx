@@ -3,9 +3,7 @@ import axios from 'axios';
 import { styles } from './dashboardStyles';
 import TaskCompleteBox from './TaskCompleteBox';
 
-const API_URL =
-  import.meta.env.VITE_API_URL ||
-  'https://workers.dev';
+const API_URL = import.meta.env.VITE_API_URL || 'https://hidden-lab-4c97cement-api-proxy.anthonymaswan.workers.dev';
 
 const formatDateTime = (isoString) => {
   if (!isoString) return '';
@@ -122,14 +120,19 @@ export default function TaskCardFooter({
     display: 'flex',
     flexWrap: 'wrap',
     alignItems: 'center',
-    gap: '6px',
+    justifyContent: 'flex-start',
+    columnGap: '6px',
+    rowGap: '4px',
     width: '100%',
   };
 
   const labelColStyle = {
-    minWidth: '92px',
     color: '#64748b',
+    whiteSpace: 'nowrap',
+    margin: 0,
+    padding: 0,
   };
+
 
   return (
     <>
@@ -138,6 +141,7 @@ export default function TaskCardFooter({
           ...styles.metaLine,
           flexDirection: 'column',
           alignItems: 'flex-start',
+          justifyContent: 'flex-start',
           gap: '6px',
         }}
       >
