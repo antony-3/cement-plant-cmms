@@ -1,3 +1,4 @@
+import json
 from fastapi import FastAPI, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -7,6 +8,7 @@ from auth import hash_password, verify_password
 from typing import Optional
 from fastapi.middleware.cors import CORSMiddleware
 from datetime import datetime, timezone
+
 
 
 app = FastAPI(title="Plant Maintenance & Breakdown API")
@@ -31,11 +33,13 @@ class TaskCreate(BaseModel):
     equipment_name : str
     description : str
     assigned_to : Optional[str] = None
+    assigned_list: Optional[list[str]] = None
     created_by : str
     status : Optional[str] = "PENDING"
     root_cause : Optional[str] = None
     action_taken : Optional[str] = None
     photo_url: Optional[str] = None
+
 
 class TaskComplete(BaseModel):
     root_cause : Optional[str] = None
@@ -67,6 +71,9 @@ class TaskUpdate(BaseModel):
     action_taken: Optional[str] = None
     updated_by: str
     photo_url: Optional[str] = None
+    assigned_to: Optional[str] = None
+    assigned_list: Optional[list[str]] = None
+
 
 
 @app.get("/")
@@ -151,26 +158,67 @@ async def login_employee(data:AuthRequest, db:Session=Depends(get_db)):
 
     }
 
+def parse_photo_urls(raw_value: Optional[str]) -> list[str]:
+    if not raw_value or not raw_value.strip():
+        return []
+    text_val = raw_value.strip()
+    if text_val.startswith("["):
+        try:
+            parsed = json.loads(text_val)
+            if isinstance(parsed, list):
+                return [str(u).strip() for u in parsed if str(u).strip()]
+        except ValueError:
+            pass
+    return [text_val]
+
+
+def merge_photo_urls(existing_raw: Optional[str], incoming_raw: Optional[str]) -> Optional[str]:
+    if not incoming_raw or not incoming_raw.strip():
+        return existing_raw
+    incoming = parse_photo_urls(incoming_raw)
+    if not incoming:
+        return existing_raw
+    combined = parse_photo_urls(existing_raw)
+    for url in incoming:
+        if url not in combined:
+            combined.append(url)
+    return json.dumps(combined) if len(combined) > 1 else combined[0]
+
+
+def parse_assignees(raw_value: Optional[str]) -> list[str]:
+    if not raw_value:
+        return []
+    return [emp.strip().upper() for emp in raw_value.split(",") if emp.strip()]
+
+
 @app.get("/tasks")
-async def get_tasks(search:Optional[str] = None, db:Session=Depends(get_db)):
+async def get_tasks(search: Optional[str] = None, db: Session = Depends(get_db)):
+    emp_rows = db.execute(
+        text("SELECT employee_number, full_name FROM employees")
+    ).fetchall()
+    emp_map = {
+        row.employee_number.strip().upper(): row.full_name for row in emp_rows
+    }
+
     if search:
         query = text(
             """
-            SELECT t.*, 
-                   e.full_name AS assigned_name,
+            SELECT t.*,
                    c.full_name AS creator_name,
-                   u.full_name AS editor_name
-            FROM maintenance_tasks t 
-            LEFT JOIN employees e ON t.assigned_to = e.employee_number
+                   u.full_name AS editor_name,
+                   cb.full_name AS completed_by_name
+            FROM maintenance_tasks t
             LEFT JOIN employees c ON t.created_by = c.employee_number
             LEFT JOIN employees u ON t.updated_by = u.employee_number
+            LEFT JOIN employees cb ON t.completed_by = cb.employee_number
             WHERE t.equipment_name ILIKE :kw
                 OR t.equipment_id ILIKE :kw
                 OR t.description ILIKE :kw
                 OR t.root_cause ILIKE :kw
                 OR t.action_taken ILIKE :kw
-                OR e.full_name ILIKE :kw
+                OR t.assigned_to ILIKE :kw
                 OR c.full_name ILIKE :kw
+                OR cb.full_name ILIKE :kw
             ORDER BY t.created_at DESC
             """
         )
@@ -178,21 +226,31 @@ async def get_tasks(search:Optional[str] = None, db:Session=Depends(get_db)):
     else:
         query = text(
             """
-            SELECT t.*, 
-                   e.full_name AS assigned_name,
+            SELECT t.*,
                    c.full_name AS creator_name,
-                   u.full_name AS editor_name
-            FROM maintenance_tasks t 
-            LEFT JOIN employees e ON t.assigned_to = e.employee_number
+                   u.full_name AS editor_name,
+                   cb.full_name AS completed_by_name
+            FROM maintenance_tasks t
             LEFT JOIN employees c ON t.created_by = c.employee_number
             LEFT JOIN employees u ON t.updated_by = u.employee_number
+            LEFT JOIN employees cb ON t.completed_by = cb.employee_number
             ORDER BY t.created_at DESC
             """
         )
         result = db.execute(query)
 
-    tasks = [dict(row._mapping) for row in result]
-    return {"tasks" : tasks}
+    tasks = []
+    for row in result:
+        item = dict(row._mapping)
+        ids = parse_assignees(item.get("assigned_to"))
+        names = [emp_map.get(emp_id, emp_id) for emp_id in ids]
+        item["assigned_ids"] = ids
+        item["assigned_names"] = names
+        item["assigned_name"] = ", ".join(names) if names else None
+        tasks.append(item)
+
+    return {"tasks": tasks}
+
 
 @app.post("/tasks")
 async def create_task(task: TaskCreate, db: Session = Depends(get_db)):
@@ -221,6 +279,16 @@ async def create_task(task: TaskCreate, db: Session = Depends(get_db)):
             raise HTTPException(status_code=400, detail="Solution / action taken is required—log breakdowns only after resolving the fault.")
         task.status = "COMPLETED"
 
+    assigned_value = None
+    if t_type == "PLANNED":
+        raw_assignees = list(task.assigned_list or [])
+        if task.assigned_to and task.assigned_to.strip():
+            raw_assignees.extend(task.assigned_to.split(","))
+        cleaned_assignees = sorted(
+            {emp.strip().upper() for emp in raw_assignees if emp and emp.strip()}
+        )
+        assigned_value = ",".join(cleaned_assignees) if cleaned_assignees else None
+
     resolved_clause = "NOW()" if task.status == "COMPLETED" else "NULL"
 
     query = text(
@@ -240,7 +308,7 @@ async def create_task(task: TaskCreate, db: Session = Depends(get_db)):
             "eq_id": task.equipment_id,
             "eq_name": task.equipment_name,
             "desc": task.description,
-            "assigned": task.assigned_to,
+            "assigned": assigned_value,
             "creator": task.created_by.strip().upper(),
             "status": task.status,
             "cause": task.root_cause,
@@ -254,22 +322,38 @@ async def create_task(task: TaskCreate, db: Session = Depends(get_db)):
     return {"message": "Maintenance task logged successfully!", "task_id": new_id}
 
 @app.put("/tasks/{task_id}/complete")
-async def complete_task(task_id: int, completion: TaskComplete, db: Session = Depends(get_db)):
+async def complete_task(
+    task_id: int, completion: TaskComplete, db: Session = Depends(get_db)
+):
     task_row = db.execute(
-        text("SELECT task_type, assigned_to FROM maintenance_tasks WHERE task_id = :tid"),
+        text(
+            """
+            SELECT task_type, assigned_to, photo_url
+            FROM maintenance_tasks
+            WHERE task_id = :tid
+            """
+        ),
         {"tid": task_id},
     ).fetchone()
 
     if not task_row:
         raise HTTPException(status_code=404, detail="Task not found.")
 
-    if task_row.task_type == "PLANNED" and task_row.assigned_to and completion.completed_by:
-        completer_id = completion.completed_by.strip().upper()
-        if task_row.assigned_to.strip().upper() != completer_id:
+    completer_id = (
+        completion.completed_by.strip().upper()
+        if completion.completed_by
+        else None
+    )
+    assignees = parse_assignees(task_row.assigned_to)
+
+    if task_row.task_type == "PLANNED" and assignees:
+        if not completer_id or completer_id not in assignees:
             raise HTTPException(
                 status_code=403,
-                detail="Only the employee assigned to this planned task can mark it as completed.",
+                detail="Only employees assigned to this planned task can mark it as completed.",
             )
+
+    merged_photos = merge_photo_urls(task_row.photo_url, completion.photo_url)
 
     db.execute(
         text(
@@ -277,14 +361,17 @@ async def complete_task(task_id: int, completion: TaskComplete, db: Session = De
             UPDATE maintenance_tasks
             SET status = 'COMPLETED',
                 action_taken = :act,
-                photo_url = COALESCE(:photo_url, photo_url)
-                resolved_at = NOW(),
+                photo_url = :photo_url,
+                completed_by = :comp_by,
+                resolved_at = NOW()
             WHERE task_id = :tid
             """
         ),
-        {"act": completion.action_taken,
-         "photo_url": completion.photo_url,
-         "tid": task_id
+        {
+            "act": completion.action_taken,
+            "photo_url": merged_photos,
+            "comp_by": completer_id,
+            "tid": task_id,
         },
     )
     db.commit()
@@ -303,8 +390,8 @@ async def update_task(task_id: int, task: TaskUpdate, db: Session = Depends(get_
     existing = db.execute(
         text(
             """
-            SELECT task_type, status, created_by, assigned_to, created_at, 
-            resolved_at, equipment_name, equipment_id, description
+            SELECT task_type, status, created_by, assigned_to, created_at,
+                   resolved_at, equipment_name, equipment_id, description, photo_url
             FROM maintenance_tasks
             WHERE task_id = :tid
             """
@@ -315,52 +402,90 @@ async def update_task(task_id: int, task: TaskUpdate, db: Session = Depends(get_
     if not existing:
         raise HTTPException(status_code=404, detail="Task not found")
 
-    if existing.task_type == "PLANNED" and existing.status != "COMPLETED":
-        raise HTTPException(status_code=400, detail="Pending planned tasks cannot be edited via log edit.")
-
-    is_owner = (
-        existing.created_by == editor_id
-        if existing.task_type == "BREAKDOWN"
-        else existing.assigned_to == editor_id
+    is_pending_planned = (
+        existing.task_type == "PLANNED" and existing.status == "PENDING"
     )
 
-    if not is_owner:
-        raise HTTPException(status_code=403, detail="Only the technician who logged this entry can edit it.")
+    if is_pending_planned:
+        if (existing.created_by or "").strip().upper() != editor_id:
+            raise HTTPException(
+                status_code=403,
+                detail="Only the manager who scheduled this planned task can edit it.",
+            )
+    else:
+        assigned_ids = parse_assignees(existing.assigned_to)
+        is_owner = (
+            (existing.created_by or "").strip().upper() == editor_id
+            if existing.task_type == "BREAKDOWN"
+            else editor_id in assigned_ids
+        )
 
-    ref_time = (
-        existing.resolved_at or existing.created_at
-        if existing.task_type == "PLANNED"
-        else existing.created_at
-    )
+        if not is_owner:
+            raise HTTPException(
+                status_code=403,
+                detail="Only the technician who logged this entry can edit it.",
+            )
 
-    if ref_time:
-        if ref_time.tzinfo is None:
-            ref_time = ref_time.replace(tzinfo=timezone.utc)
-        hours_elapsed = (datetime.now(timezone.utc) - ref_time).total_seconds() / 3600
-        if hours_elapsed > 24:
-            raise HTTPException(status_code=403, detail="24-hour edit window has expired.")
+        ref_time = (
+            existing.resolved_at or existing.created_at
+            if existing.task_type == "PLANNED"
+            else existing.created_at
+        )
+
+        if ref_time:
+            if ref_time.tzinfo is None:
+                ref_time = ref_time.replace(tzinfo=timezone.utc)
+            hours_elapsed = (
+                datetime.now(timezone.utc) - ref_time
+            ).total_seconds() / 3600
+            if hours_elapsed > 24:
+                raise HTTPException(
+                    status_code=403,
+                    detail="24-hour edit window has expired.",
+                )
 
     new_status = existing.status
     if existing.task_type == "BREAKDOWN":
-        new_status = "COMPLETED" if (task.action_taken and task.action_taken.strip()) else "PENDING"
-
-
-    new_status = existing.status
-    if existing.task_type == "BREAKDOWN":
-        new_status = "COMPLETED" if (task.action_taken and task.action_taken.strip()) else "PENDING"
+        new_status = (
+            "COMPLETED"
+            if (task.action_taken and task.action_taken.strip())
+            else "PENDING"
+        )
 
     code_clean = task.equipment_code.strip().upper() if task.equipment_code else None
 
     final_eq_name = (
-        existing.equipment_name if existing.task_type == "PLANNED" else task.equipment_name
+        existing.equipment_name
+        if existing.task_type == "PLANNED" and not is_pending_planned
+        else task.equipment_name
     )
     final_eq_code = (
-        existing.equipment_id if existing.task_type == "PLANNED" else code_clean
+        existing.equipment_id
+        if existing.task_type == "PLANNED" and not is_pending_planned
+        else code_clean
     )
     final_desc = (
-        existing.description if existing.task_type == "PLANNED" else task.description
+        existing.description
+        if existing.task_type == "PLANNED" and not is_pending_planned
+        else task.description
     )
+    final_action = None if is_pending_planned else task.action_taken
 
+    final_assigned = existing.assigned_to
+    if is_pending_planned:
+        raw_assignees = list(task.assigned_list or [])
+        if task.assigned_to and task.assigned_to.strip():
+            raw_assignees.extend(task.assigned_to.split(","))
+        cleaned_assignees = sorted(
+            {emp.strip().upper() for emp in raw_assignees if emp and emp.strip()}
+        )
+        final_assigned = ",".join(cleaned_assignees) if cleaned_assignees else None
+
+    merged_photos = (
+        existing.photo_url
+        if is_pending_planned
+        else merge_photo_urls(existing.photo_url, task.photo_url)
+    )
 
     db.execute(
         text(
@@ -371,8 +496,9 @@ async def update_task(task_id: int, task: TaskUpdate, db: Session = Depends(get_
                 description = :desc,
                 root_cause = :rc,
                 action_taken = :act,
+                assigned_to = :assigned,
                 status = :status,
-                photo_url = COALESCE(:photo_url, photo_url),
+                photo_url = :photo_url,
                 updated_by = :upd_by,
                 updated_at = NOW()
             WHERE task_id = :tid
@@ -383,9 +509,10 @@ async def update_task(task_id: int, task: TaskUpdate, db: Session = Depends(get_
             "eq_code": final_eq_code,
             "desc": final_desc,
             "rc": task.root_cause,
-            "act": task.action_taken,
+            "act": final_action,
+            "assigned": final_assigned,
             "status": new_status,
-            "photo_url": task.photo_url,
+            "photo_url": merged_photos,
             "upd_by": editor_id,
             "tid": task_id,
         },
@@ -393,6 +520,9 @@ async def update_task(task_id: int, task: TaskUpdate, db: Session = Depends(get_
 
     db.commit()
     return {"message": f"Task #{task_id} updated successfully."}
+
+
+
 
 
 @app.delete("/tasks/{task_id}")

@@ -1,83 +1,44 @@
 import { useState } from 'react';
-import axios from 'axios';
 import { styles } from './dashboardStyles';
 import TaskEditForm from './TaskEditForm';
-import TaskCompleteBox from './TaskCompleteBox';
-
-const API_URL = import.meta.env.VITE_API_URL || 'https://hidden-lab-4c97cement-api-proxy.anthonymaswan.workers.dev';
-
-
-const formatDateTime = (isoString) => {
-  if (!isoString) return '';
-  const date = new Date(isoString);
-  if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleString('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-};
+import TaskCardFooter from './TaskCardFooter';
+import { parsePhotoUrls } from './photoUtils';
 
 export default function TaskCard({ task, user, isLeader, onRefresh }) {
-  const [completing, setCompleting] = useState(false);
   const [editing, setEditing] = useState(false);
-
   const eqCode = task.equipment_id || task.equipment_code;
-  const currentEmp = (user.employee_number || '').trim().toUpperCase();
-  const creatorEmp = (task.created_by || '').trim().toUpperCase();
-  const assigneeEmp = (task.assigned_to || '').trim().toUpperCase();
-
-  const canCompleteTask = () => {
-    if (task.status !== 'PENDING' || task.task_type !== 'PLANNED') return false;
-    return assigneeEmp ? assigneeEmp === currentEmp : true;
-  };
-
-  const canEditLog = () => {
-    const isBreakdown = task.task_type === 'BREAKDOWN';
-    const isDonePlanned = task.task_type === 'PLANNED' && task.status === 'COMPLETED';
-    if (!isBreakdown && !isDonePlanned) return false;
-
-    const ownerId = isBreakdown ? creatorEmp : assigneeEmp;
-    if (!ownerId || ownerId !== currentEmp) return false;
-
-    const refTime = task.resolved_at || task.completed_at || task.created_at;
-    if (!refTime) return true;
-    const hoursOld = (Date.now() - new Date(refTime).getTime()) / (1000 * 60 * 60);
-    return hoursOld <= 24;
-  };
-
-  const handleDeletePlanned = async () => {
-    if (!window.confirm(`Cancel and delete planned task for "${task.equipment_name}"?`)) return;
-    try {
-      await axios.delete(`${API_URL}/tasks/${task.task_id}`, {
-        params: { user_emp: user.employee_number },
-      });
-      onRefresh();
-    } catch (err) {
-      alert(err.response?.data?.detail || 'Failed to delete planned task');
-    }
-  };
-
-  const loggedTime = formatDateTime(task.created_at);
-  const completedTime = formatDateTime(task.resolved_at || task.completed_at);
+  const photos = parsePhotoUrls(task.photo_url);
 
   return (
     <div
       style={{
         ...styles.taskCard,
-        borderLeft: task.task_type === 'BREAKDOWN' ? '5px solid #dc2626' : '5px solid #0284c7',
+        borderLeft:
+          task.task_type === 'BREAKDOWN'
+            ? '5px solid #dc2626'
+            : '5px solid #0284c7',
       }}
     >
       <div style={styles.taskTop}>
         <div>
-          <span style={task.task_type === 'BREAKDOWN' ? styles.tagBreakdown : styles.tagPlanned}>
+          <span
+            style={
+              task.task_type === 'BREAKDOWN'
+                ? styles.tagBreakdown
+                : styles.tagPlanned
+            }
+          >
             {task.task_type}
           </span>
           {eqCode && <span style={styles.codeTag}>{eqCode}</span>}
         </div>
-        <span style={task.status === 'COMPLETED' ? styles.statusDone : styles.statusPending}>
+        <span
+          style={
+            task.status === 'COMPLETED'
+              ? styles.statusDone
+              : styles.statusPending
+          }
+        >
           {task.status}
         </span>
       </div>
@@ -94,29 +55,57 @@ export default function TaskCard({ task, user, isLeader, onRefresh }) {
         />
       ) : (
         <>
-          <h4 style={{ margin: '8px 0 4px 0', color: '#0f172a' }}>{task.equipment_name}</h4>
+          <h4 style={{ margin: '8px 0 4px 0', color: '#0f172a' }}>
+            {task.equipment_name}
+          </h4>
           <p style={{ margin: '0 0 8px 0', fontSize: '14px', color: '#334155' }}>
             {task.description}
           </p>
 
-          {task.photo_url && (
+          {photos.length > 0 && (
             <div style={{ margin: '8px 0 10px 0' }}>
-              <a href={task.photo_url} target="_blank" rel="noopener noreferrer">
-                <img
-                  src={task.photo_url}
-                  alt={`${task.equipment_name} work`}
-                  style={{
-                    maxWidth: '100%',
-                    maxHeight: '220px',
-                    borderRadius: '6px',
-                    border: '1px solid #cbd5e1',
-                    objectFit: 'cover',
-                    cursor: 'pointer',
-                  }}
-                />
-              </a>
-              <span style={{ display: 'block', fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
-                🔍 Tap image to open full resolution
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  gap: '8px',
+                }}
+              >
+                {photos.map((url, idx) => (
+                  <a
+                    key={`${url}-${idx}`}
+                    href={url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ display: 'inline-block' }}
+                  >
+                    <img
+                      src={url}
+                      alt={`${task.equipment_name} photo ${idx + 1}`}
+                      style={{
+                        width: photos.length === 1 ? 'auto' : '116px',
+                        height: photos.length === 1 ? 'auto' : '116px',
+                        maxWidth: photos.length === 1 ? '280px' : '116px',
+                        maxHeight: '200px',
+                        borderRadius: '6px',
+                        border: '1px solid #cbd5e1',
+                        objectFit: 'cover',
+                        cursor: 'pointer',
+                        display: 'block',
+                      }}
+                    />
+                  </a>
+                ))}
+              </div>
+              <span
+                style={{
+                  display: 'block',
+                  fontSize: '11px',
+                  color: '#64748b',
+                  marginTop: '4px',
+                }}
+              >
+                🔍 Tap any image ({photos.length}) to open full resolution
               </span>
             </div>
           )}
@@ -134,90 +123,14 @@ export default function TaskCard({ task, user, isLeader, onRefresh }) {
         </>
       )}
 
-      <div style={styles.metaLine}>
-        <span>
-          Logged by: <strong>{task.creator_name || task.created_by}</strong>
-          {loggedTime && <span style={{ color: '#475569' }}> • 🕒 {loggedTime}</span>}
-          {task.updated_by && (
-            <span style={{ color: '#0284c7', marginLeft: '6px' }}>
-              (Edited by {task.editor_name || task.updated_by})
-            </span>
-          )}
-        </span>
-        {task.task_type === 'PLANNED' && task.assigned_to && (
-          <span>
-            Assigned to: <strong>{task.assigned_name || task.assigned_to}</strong>
-            {task.status === 'COMPLETED' && completedTime && (
-              <span style={{ color: '#15803d' }}> • Done: {completedTime}</span>
-            )}
-          </span>
-        )}
-      </div>
-
-      <div style={{ marginTop: '10px', display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-        {task.status === 'PENDING' && (
-          <>
-            {canCompleteTask() ? (
-              completing ? (
-                <TaskCompleteBox
-                  taskId={task.task_id}
-                  userEmp={user.employee_number}
-                  onCompleted={() => {
-                    setCompleting(false);
-                    onRefresh();
-                  }}
-                  onCancel={() => setCompleting(false)}
-                />
-              ) : (
-                <button onClick={() => setCompleting(true)} style={styles.resolveBtn}>
-                  ✅ Mark Completed
-                </button>
-              )
-            ) : (
-              task.task_type === 'PLANNED' &&
-              task.assigned_to && (
-                <span style={{ fontSize: '12px', color: '#64748b', fontStyle: 'italic' }}>
-                  🔒 Only {task.assigned_name || task.assigned_to} can complete this task
-                </span>
-              )
-            )}
-
-            {isLeader && task.task_type === 'PLANNED' && creatorEmp === currentEmp && !completing && (
-              <button
-                onClick={handleDeletePlanned}
-                style={{
-                  backgroundColor: '#dc2626',
-                  color: '#fff',
-                  border: 'none',
-                  padding: '6px 12px',
-                  borderRadius: '5px',
-                  fontSize: '13px',
-                  cursor: 'pointer',
-                }}
-              >
-                🗑️ Cancel Task
-              </button>
-            )}
-          </>
-        )}
-
-        {canEditLog() && !editing && (
-          <button
-            onClick={() => setEditing(true)}
-            style={{
-              backgroundColor: '#0284c7',
-              color: '#fff',
-              border: 'none',
-              padding: '6px 12px',
-              borderRadius: '5px',
-              fontSize: '13px',
-              cursor: 'pointer',
-            }}
-          >
-            ✏️ Edit Log
-          </button>
-        )}
-      </div>
+      <TaskCardFooter
+        task={task}
+        user={user}
+        isLeader={isLeader}
+        editing={editing}
+        onStartEdit={() => setEditing(true)}
+        onRefresh={onRefresh}
+      />
     </div>
   );
 }

@@ -1,46 +1,40 @@
 import { useState } from 'react';
 import axios from 'axios';
-import { supabase } from './supabaseClient';
 import { styles } from './dashboardStyles';
+import { serializePhotoUrls, uploadPhotos } from './photoUtils';
 
-const API_URL = import.meta.env.VITE_API_URL || 'https://hidden-lab-4c97cement-api-proxy.anthonymaswan.workers.dev';
+const API_URL =
+  import.meta.env.VITE_API_URL ||
+  'https://hidden-lab-4c97cement-api-proxy.anthonymaswan.workers.dev';
 
-export default function TaskCompleteBox({ taskId, userEmp, onCompleted, onCancel }) {
+export default function TaskCompleteBox({
+  taskId,
+  userEmp,
+  onCompleted,
+  onCancel,
+}) {
   const [actionNotes, setActionNotes] = useState('');
-  const [photoFile, setPhotoFile] = useState(null);
+  const [photoFiles, setPhotoFiles] = useState([]);
   const [uploading, setUploading] = useState(false);
 
   const handleComplete = async () => {
-    if (!actionNotes.trim()) return alert('Please enter the work/solution done.');
+    if (!actionNotes.trim()) {
+      return alert('Please enter the work/solution done.');
+    }
     setUploading(true);
-    let uploadedPhotoUrl = null;
 
     try {
-      if (photoFile) {
-        const fileExt = photoFile.name.split('.').pop();
-        const fileName = `${Date.now()}-${Math.random().toString(36).substring(2, 8)}.${fileExt}`;
-
-        const { error: uploadError } = await supabase.storage
-          .from('breakdown-photos')
-          .upload(fileName, photoFile);
-
-        if (uploadError) throw uploadError;
-
-        const { data: urlData } = supabase.storage
-          .from('breakdown-photos')
-          .getPublicUrl(fileName);
-
-        uploadedPhotoUrl = urlData.publicUrl;
-      }
-
+      const urls = photoFiles.length > 0 ? await uploadPhotos(photoFiles) : [];
       await axios.put(`${API_URL}/tasks/${taskId}/complete`, {
         action_taken: actionNotes,
         completed_by: userEmp,
-        photo_url: uploadedPhotoUrl,
+        photo_url: serializePhotoUrls(urls),
       });
       onCompleted();
     } catch (err) {
-      alert(err.message || err.response?.data?.detail || 'Failed to complete task');
+      alert(
+        err.message || err.response?.data?.detail || 'Failed to complete task'
+      );
     } finally {
       setUploading(false);
     }
@@ -64,21 +58,79 @@ export default function TaskCompleteBox({ taskId, userEmp, onCompleted, onCancel
         }}
       >
         <label style={{ ...styles.label, display: 'block', marginBottom: '4px' }}>
-          📸 Attach Photo (Optional):
+          📸 Attach Photos (Optional — {photoFiles.length} added):
         </label>
         <input
           type="file"
           accept="image/*"
-          capture="environment"
-          onChange={(e) => setPhotoFile(e.target.files?.[0] || null)}
+          multiple
+          onChange={(e) => {
+            const picked = Array.from(e.target.files || []);
+            if (picked.length > 0) {
+              setPhotoFiles((prev) => [...prev, ...picked]);
+            }
+            e.target.value = '';
+          }}
           style={{ fontSize: '13px', width: '100%' }}
         />
+        {photoFiles.length > 0 && (
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: '6px',
+              marginTop: '6px',
+            }}
+          >
+            {photoFiles.map((file, idx) => (
+              <span
+                key={`${file.name}-${idx}`}
+                style={{
+                  fontSize: '11px',
+                  backgroundColor: '#e0f2fe',
+                  color: '#0369a1',
+                  padding: '2px 8px',
+                  borderRadius: '999px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                }}
+              >
+                {file.name}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPhotoFiles((prev) => prev.filter((_, i) => i !== idx))
+                  }
+                  style={{
+                    border: 'none',
+                    background: 'none',
+                    color: '#dc2626',
+                    cursor: 'pointer',
+                    padding: 0,
+                    fontWeight: '700',
+                  }}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
       </div>
       <div style={{ display: 'flex', gap: '8px' }}>
-        <button onClick={handleComplete} disabled={uploading} style={styles.resolveBtn}>
+        <button
+          onClick={handleComplete}
+          disabled={uploading}
+          style={styles.resolveBtn}
+        >
           {uploading ? '⏳ Uploading...' : 'Confirm Done'}
         </button>
-        <button onClick={onCancel} disabled={uploading} style={styles.cancelBtn}>
+        <button
+          onClick={onCancel}
+          disabled={uploading}
+          style={styles.cancelBtn}
+        >
           Cancel
         </button>
       </div>

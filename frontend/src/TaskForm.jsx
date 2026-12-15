@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import axios from 'axios';
-import { supabase } from './supabaseClient';
 import { styles } from './dashboardStyles';
+import AssigneePicker from './AssigneePicker';
+import { serializePhotoUrls, uploadPhotos } from './photoUtils';
 
 const API_URL = import.meta.env.VITE_API_URL || 'https://hidden-lab-4c97cement-api-proxy.anthonymaswan.workers.dev';
 
@@ -13,10 +14,9 @@ export default function TaskForm({ user, onTaskCreated }) {
   const [rootCause, setRootCause] = useState('');
   const [actionTaken, setActionTaken] = useState('');
   const [isResolved, setIsResolved] = useState(false);
-  const [assignedTo, setAssignedTo] = useState('');
+  const [selectedAssignees, setSelectedAssignees] = useState([]);
   const [employees, setEmployees] = useState([]);
-
-  const [photoFile, setPhotoFile] = useState(null);
+  const [photoFiles, setPhotoFiles] = useState([]);
   const [uploading, setUploading] = useState(false);
 
   const canAssignPlanned = [
@@ -29,18 +29,24 @@ export default function TaskForm({ user, onTaskCreated }) {
 
   useEffect(() => {
     if (!canAssignPlanned) return;
-    const fetchEmployees = async () => {
-      try {
-        const res = await axios.get(`${API_URL}/employees`);
-        const empList = Array.isArray(res.data) ? res.data : res.data?.employees || [];
-        setEmployees(empList);
-      } catch (err) {
-        console.error('Error fetching employees:', err);
-        setEmployees([]);
-      }
-    };
-    fetchEmployees();
+    axios
+      .get(`${API_URL}/employees`)
+      .then((res) => {
+        const list = Array.isArray(res.data)
+          ? res.data
+          : res.data?.employees || [];
+        setEmployees(list);
+      })
+      .catch(() => setEmployees([]));
   }, [canAssignPlanned]);
+
+  const toggleAssignee = (empNumber) => {
+    setSelectedAssignees((prev) =>
+      prev.includes(empNumber)
+        ? prev.filter((id) => id !== empNumber)
+        : [...prev, empNumber]
+    );
+  };
 
   const handleCreateTask = async (e) => {
     e.preventDefault();
@@ -52,22 +58,15 @@ export default function TaskForm({ user, onTaskCreated }) {
     let uploadedPhotoUrl = null;
 
     try {
-      if (taskType === 'BREAKDOWN' && photoFile) {
-        const fileExt = photoFile.name.split('.').pop();
-        const fileName = `${Date.now()}-${Math.random().toString(36).substring(2, 8)}.${fileExt}`;
-
-        const { error: uploadError } = await supabase.storage
-          .from('breakdown-photos')
-          .upload(fileName, photoFile);
-
-        if (uploadError) throw uploadError;
-
-        const { data: urlData } = supabase.storage
-          .from('breakdown-photos')
-          .getPublicUrl(fileName);
-
-        uploadedPhotoUrl = urlData.publicUrl;
+      if (taskType === 'BREAKDOWN' && photoFiles.length > 0) {
+        const urls = await uploadPhotos(photoFiles);
+        uploadedPhotoUrl = serializePhotoUrls(urls);
       }
+
+      const assignedJoined =
+        taskType === 'PLANNED' && selectedAssignees.length > 0
+          ? selectedAssignees.join(',')
+          : null;
 
       await axios.post(`${API_URL}/tasks`, {
         task_type: taskType,
@@ -77,7 +76,8 @@ export default function TaskForm({ user, onTaskCreated }) {
         description,
         root_cause: taskType === 'BREAKDOWN' ? rootCause : null,
         action_taken: taskType === 'BREAKDOWN' ? actionTaken : null,
-        assigned_to: taskType === 'PLANNED' ? assignedTo || null : null,
+        assigned_to: assignedJoined,
+        assigned_list: taskType === 'PLANNED' ? selectedAssignees : null,
         created_by: user.employee_number,
         photo_url: uploadedPhotoUrl,
       });
@@ -88,8 +88,8 @@ export default function TaskForm({ user, onTaskCreated }) {
       setRootCause('');
       setActionTaken('');
       setIsResolved(false);
-      setAssignedTo('');
-      setPhotoFile(null);
+      setSelectedAssignees([]);
+      setPhotoFiles([]);
       onTaskCreated();
     } catch (err) {
       alert(err.message || err.response?.data?.detail || 'Failed to log task');
@@ -97,6 +97,8 @@ export default function TaskForm({ user, onTaskCreated }) {
       setUploading(false);
     }
   };
+
+  const blocked = uploading || (taskType === 'BREAKDOWN' && !isResolved);
 
   return (
     <div style={styles.card}>
@@ -166,24 +168,84 @@ export default function TaskForm({ user, onTaskCreated }) {
               rows={2}
               style={styles.input}
             />
-            <div style={{ backgroundColor: '#f8fafc', padding: '10px', borderRadius: '6px', border: '1px dashed #cbd5e1' }}>
-              <label style={{ ...styles.label, display: 'block', marginBottom: '6px' }}>
-                📸 Attach Fault / Equipment Photo (Optional):
+            <div
+              style={{
+                backgroundColor: '#f8fafc',
+                padding: '10px',
+                borderRadius: '6px',
+                border: '1px dashed #cbd5e1',
+              }}
+            >
+              <label
+                style={{
+                  ...styles.label,
+                  display: 'block',
+                  marginBottom: '6px',
+                }}
+              >
+                📸 Attach Fault / Equipment Photos (Optional —{' '}
+                {photoFiles.length} added):
               </label>
               <input
                 type="file"
                 accept="image/*"
-                capture="environment"
-                onChange={(e) => setPhotoFile(e.target.files?.[0] || null)}
+                multiple
+                onChange={(e) => {
+                  const picked = Array.from(e.target.files || []);
+                  if (picked.length > 0) {
+                    setPhotoFiles((prev) => [...prev, ...picked]);
+                  }
+                  e.target.value = '';
+                }}
                 style={{ fontSize: '13px', width: '100%' }}
               />
-              {photoFile && (
-                <span style={{ fontSize: '12px', color: '#0284c7', display: 'block', marginTop: '4px' }}>
-                  Selected: {photoFile.name}
-                </span>
+              {photoFiles.length > 0 && (
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    gap: '6px',
+                    marginTop: '6px',
+                  }}
+                >
+                  {photoFiles.map((file, idx) => (
+                    <span
+                      key={`${file.name}-${idx}`}
+                      style={{
+                        fontSize: '11px',
+                        backgroundColor: '#e0f2fe',
+                        color: '#0369a1',
+                        padding: '2px 8px',
+                        borderRadius: '999px',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                      }}
+                    >
+                      {file.name}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPhotoFiles((prev) =>
+                            prev.filter((_, i) => i !== idx)
+                          )
+                        }
+                        style={{
+                          border: 'none',
+                          background: 'none',
+                          color: '#dc2626',
+                          cursor: 'pointer',
+                          padding: 0,
+                          fontWeight: '700',
+                        }}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
               )}
             </div>
-
             <label
               style={{
                 display: 'flex',
@@ -210,30 +272,20 @@ export default function TaskForm({ user, onTaskCreated }) {
             </label>
           </div>
         ) : (
-          <div>
-            <label style={styles.label}>Assign Technician / Engineer:</label>
-            <select
-              value={assignedTo}
-              onChange={(e) => setAssignedTo(e.target.value)}
-              style={{ ...styles.input, marginTop: '4px' }}
-            >
-              <option value="">-- Unassigned / Open --</option>
-              {(employees || []).map((emp) => (
-                <option key={emp.employee_number} value={emp.employee_number}>
-                  {emp.full_name} ({emp.role})
-                </option>
-              ))}
-            </select>
-          </div>
+          <AssigneePicker
+            employees={employees}
+            selected={selectedAssignees}
+            onToggle={toggleAssignee}
+          />
         )}
 
         <button
           type="submit"
-          disabled={uploading || (taskType === 'BREAKDOWN' && !isResolved)}
+          disabled={blocked}
           style={{
             ...styles.submitBtn,
-            opacity: uploading || (taskType === 'BREAKDOWN' && !isResolved) ? 0.6 : 1,
-            cursor: uploading || (taskType === 'BREAKDOWN' && !isResolved) ? 'not-allowed' : 'pointer',
+            opacity: blocked ? 0.6 : 1,
+            cursor: blocked ? 'not-allowed' : 'pointer',
           }}
         >
           {uploading
