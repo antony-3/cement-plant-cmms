@@ -2,8 +2,10 @@ import { useState } from 'react';
 import axios from 'axios';
 import { styles } from './dashboardStyles';
 import TaskEditForm from './TaskEditForm';
+import TaskCompleteBox from './TaskCompleteBox';
 
 const API_URL = import.meta.env.VITE_API_URL || 'https://hidden-lab-4c97cement-api-proxy.anthonymaswan.workers.dev';
+
 
 const formatDateTime = (isoString) => {
   if (!isoString) return '';
@@ -20,7 +22,6 @@ const formatDateTime = (isoString) => {
 
 export default function TaskCard({ task, user, isLeader, onRefresh }) {
   const [completing, setCompleting] = useState(false);
-  const [actionNotes, setActionNotes] = useState('');
   const [editing, setEditing] = useState(false);
 
   const eqCode = task.equipment_id || task.equipment_code;
@@ -45,21 +46,6 @@ export default function TaskCard({ task, user, isLeader, onRefresh }) {
     if (!refTime) return true;
     const hoursOld = (Date.now() - new Date(refTime).getTime()) / (1000 * 60 * 60);
     return hoursOld <= 24;
-  };
-
-  const handleComplete = async () => {
-    if (!actionNotes.trim()) return alert('Please enter the work/solution done.');
-    try {
-      await axios.put(`${API_URL}/tasks/${task.task_id}/complete`, {
-        action_taken: actionNotes,
-        completed_by: user.employee_number,
-      });
-      setCompleting(false);
-      setActionNotes('');
-      onRefresh();
-    } catch (err) {
-      alert(err.response?.data?.detail || 'Failed to complete task');
-    }
   };
 
   const handleDeletePlanned = async () => {
@@ -109,14 +95,16 @@ export default function TaskCard({ task, user, isLeader, onRefresh }) {
       ) : (
         <>
           <h4 style={{ margin: '8px 0 4px 0', color: '#0f172a' }}>{task.equipment_name}</h4>
-          <p style={{ margin: '0 0 8px 0', fontSize: '14px', color: '#334155' }}>{task.description}</p>
+          <p style={{ margin: '0 0 8px 0', fontSize: '14px', color: '#334155' }}>
+            {task.description}
+          </p>
 
           {task.photo_url && (
             <div style={{ margin: '8px 0 10px 0' }}>
               <a href={task.photo_url} target="_blank" rel="noopener noreferrer">
                 <img
                   src={task.photo_url}
-                  alt={`${task.equipment_name} fault`}
+                  alt={`${task.equipment_name} work`}
                   style={{
                     maxWidth: '100%',
                     maxHeight: '220px',
@@ -171,23 +159,15 @@ export default function TaskCard({ task, user, isLeader, onRefresh }) {
           <>
             {canCompleteTask() ? (
               completing ? (
-                <div style={{ ...styles.completeBox, width: '100%' }}>
-                  <input
-                    type="text"
-                    placeholder="Enter work done / solution..."
-                    value={actionNotes}
-                    onChange={(e) => setActionNotes(e.target.value)}
-                    style={styles.input}
-                  />
-                  <div style={{ display: 'flex', gap: '8px' }}>
-                    <button onClick={handleComplete} style={styles.resolveBtn}>
-                      Confirm Done
-                    </button>
-                    <button onClick={() => setCompleting(false)} style={styles.cancelBtn}>
-                      Cancel
-                    </button>
-                  </div>
-                </div>
+                <TaskCompleteBox
+                  taskId={task.task_id}
+                  userEmp={user.employee_number}
+                  onCompleted={() => {
+                    setCompleting(false);
+                    onRefresh();
+                  }}
+                  onCancel={() => setCompleting(false)}
+                />
               ) : (
                 <button onClick={() => setCompleting(true)} style={styles.resolveBtn}>
                   ✅ Mark Completed

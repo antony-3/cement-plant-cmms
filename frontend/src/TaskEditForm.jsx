@@ -1,8 +1,11 @@
 import { useState } from 'react';
 import axios from 'axios';
+import { supabase } from './supabaseClient';
 import { styles } from './dashboardStyles';
 
-const API_URL = import.meta.env.VITE_API_URL || 'https://hidden-lab-4c97cement-api-proxy.anthonymaswan.workers.dev';
+const API_URL =
+  import.meta.env.VITE_API_URL ||
+  'https://hidden-lab-4c97cement-api-proxy.anthonymaswan.workers.dev';
 
 export default function TaskEditForm({ task, user, onSaved, onCancel }) {
   const isPlanned = task.task_type === 'PLANNED';
@@ -12,6 +15,8 @@ export default function TaskEditForm({ task, user, onSaved, onCancel }) {
   const [editDesc, setEditDesc] = useState(task.description || '');
   const [editRootCause, setEditRootCause] = useState(task.root_cause || '');
   const [editActionTaken, setEditActionTaken] = useState(task.action_taken || '');
+  const [photoFile, setPhotoFile] = useState(null);
+  const [uploading, setUploading] = useState(false);
 
   const handleSave = async () => {
     if (!isPlanned && (!editEqName.trim() || !editDesc.trim())) {
@@ -21,18 +26,43 @@ export default function TaskEditForm({ task, user, onSaved, onCancel }) {
       return alert('Please enter the work / action taken.');
     }
 
+    setUploading(true);
+    let uploadedPhotoUrl = null;
+
     try {
+      if (photoFile) {
+        const fileExt = photoFile.name.split('.').pop();
+        const fileName = `${Date.now()}-${Math.random().toString(36).substring(2, 8)}.${fileExt}`;
+
+        const { error: uploadError } = await supabase.storage
+          .from('breakdown-photos')
+          .upload(fileName, photoFile);
+
+        if (uploadError) throw uploadError;
+
+        const { data: urlData } = supabase.storage
+          .from('breakdown-photos')
+          .getPublicUrl(fileName);
+
+        uploadedPhotoUrl = urlData.publicUrl;
+      }
+
       await axios.put(`${API_URL}/tasks/${task.task_id}`, {
         equipment_name: isPlanned ? task.equipment_name : editEqName,
-        equipment_code: isPlanned ? task.equipment_id || task.equipment_code || null : editEqCode || null,
+        equipment_code: isPlanned
+          ? task.equipment_id || task.equipment_code || null
+          : editEqCode || null,
         description: isPlanned ? task.description : editDesc,
         root_cause: isPlanned ? null : editRootCause || null,
         action_taken: editActionTaken || null,
         updated_by: user.employee_number,
+        photo_url: uploadedPhotoUrl,
       });
       onSaved();
     } catch (err) {
-      alert(err.response?.data?.detail || 'Failed to update log');
+      alert(err.message || err.response?.data?.detail || 'Failed to update log');
+    } finally {
+      setUploading(false);
     }
   };
 
@@ -102,11 +132,31 @@ export default function TaskEditForm({ task, user, onSaved, onCancel }) {
         style={styles.input}
       />
 
+      <div
+        style={{
+          backgroundColor: '#ffffff',
+          padding: '8px',
+          borderRadius: '6px',
+          border: '1px dashed #cbd5e1',
+        }}
+      >
+        <label style={{ ...styles.label, display: 'block', marginBottom: '4px' }}>
+          📸 {task.photo_url ? 'Replace Photo (Optional):' : 'Attach Photo (Optional):'}
+        </label>
+        <input
+          type="file"
+          accept="image/*"
+          capture="environment"
+          onChange={(e) => setPhotoFile(e.target.files?.[0] || null)}
+          style={{ fontSize: '13px', width: '100%' }}
+        />
+      </div>
+
       <div style={{ display: 'flex', gap: '8px' }}>
-        <button type="button" onClick={handleSave} style={styles.resolveBtn}>
-          💾 Save Changes
+        <button type="button" onClick={handleSave} disabled={uploading} style={styles.resolveBtn}>
+          {uploading ? '⏳ Uploading...' : '💾 Save Changes'}
         </button>
-        <button type="button" onClick={onCancel} style={styles.cancelBtn}>
+        <button type="button" onClick={onCancel} disabled={uploading} style={styles.cancelBtn}>
           Cancel
         </button>
       </div>

@@ -41,6 +41,7 @@ class TaskComplete(BaseModel):
     root_cause : Optional[str] = None
     action_taken : str
     completed_by: Optional[str] = None
+    photo_url: Optional[str] = None
 
 class SopCreate(BaseModel):
     title: str
@@ -65,6 +66,7 @@ class TaskUpdate(BaseModel):
     root_cause: Optional[str] = None
     action_taken: Optional[str] = None
     updated_by: str
+    photo_url: Optional[str] = None
 
 
 @app.get("/")
@@ -275,11 +277,15 @@ async def complete_task(task_id: int, completion: TaskComplete, db: Session = De
             UPDATE maintenance_tasks
             SET status = 'COMPLETED',
                 action_taken = :act,
-                resolved_at = NOW()
+                photo_url = COALESCE(:photo_url, photo_url)
+                resolved_at = NOW(),
             WHERE task_id = :tid
             """
         ),
-        {"act": completion.action_taken, "tid": task_id},
+        {"act": completion.action_taken,
+         "photo_url": completion.photo_url,
+         "tid": task_id
+        },
     )
     db.commit()
     return {"message": f"Task #{task_id} marked as completed!"}
@@ -366,6 +372,7 @@ async def update_task(task_id: int, task: TaskUpdate, db: Session = Depends(get_
                 root_cause = :rc,
                 action_taken = :act,
                 status = :status,
+                photo_url = COALESCE(:photo_url, photo_url),
                 updated_by = :upd_by,
                 updated_at = NOW()
             WHERE task_id = :tid
@@ -378,6 +385,7 @@ async def update_task(task_id: int, task: TaskUpdate, db: Session = Depends(get_
             "rc": task.root_cause,
             "act": task.action_taken,
             "status": new_status,
+            "photo_url": task.photo_url,
             "upd_by": editor_id,
             "tid": task_id,
         },
