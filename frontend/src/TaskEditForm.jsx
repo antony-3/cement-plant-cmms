@@ -5,9 +5,8 @@ import AssigneePicker from './AssigneePicker';
 import PhotoPicker from './PhotoPicker';
 import { parsePhotoUrls, serializePhotoUrls, uploadPhotos } from './photoUtils';
 
-const API_URL =
-  import.meta.env.VITE_API_URL ||
-  'https://workers.dev';
+
+const API_URL = import.meta.env.VITE_API_URL || 'https://hidden-lab-4c97cement-api-proxy.anthonymaswan.workers.dev';
 
 export default function TaskEditForm({ task, user, onSaved, onCancel }) {
   const isPlanned = task.task_type === 'PLANNED';
