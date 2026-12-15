@@ -295,7 +295,14 @@ async def update_task(task_id: int, task: TaskUpdate, db: Session = Depends(get_
     ).scalar()
 
     existing = db.execute(
-        text("SELECT task_type, status, created_by, assigned_to, created_at FROM maintenance_tasks WHERE task_id = :tid"),
+        text(
+            """
+            SELECT task_type, status, created_by, assigned_to, created_at, 
+            resolved_at, equipment_name, equipment_id, description
+            FROM maintenance_tasks
+            WHERE task_id = :tid
+            """
+        ),
         {"tid": task_id},
     ).fetchone()
 
@@ -314,11 +321,16 @@ async def update_task(task_id: int, task: TaskUpdate, db: Session = Depends(get_
     if not is_owner:
         raise HTTPException(status_code=403, detail="Only the technician who logged this entry can edit it.")
 
-    if existing.created_at:
-        created_dt = existing.created_at
-        if created_dt.tzinfo is None:
-            created_dt = created_dt.replace(tzinfo=timezone.utc)
-        hours_elapsed = (datetime.now(timezone.utc) - created_dt).total_seconds() / 3600
+    ref_time = (
+        existing.resolved_at or existing.created_at
+        if existing.task_type == "PLANNED"
+        else existing.created_at
+    )
+
+    if ref_time:
+        if ref_time.tzinfo is None:
+            ref_time = ref_time.replace(tzinfo=timezone.utc)
+        hours_elapsed = (datetime.now(timezone.utc) - ref_time).total_seconds() / 3600
         if hours_elapsed > 24:
             raise HTTPException(status_code=403, detail="24-hour edit window has expired.")
 
@@ -326,7 +338,23 @@ async def update_task(task_id: int, task: TaskUpdate, db: Session = Depends(get_
     if existing.task_type == "BREAKDOWN":
         new_status = "COMPLETED" if (task.action_taken and task.action_taken.strip()) else "PENDING"
 
+
+    new_status = existing.status
+    if existing.task_type == "BREAKDOWN":
+        new_status = "COMPLETED" if (task.action_taken and task.action_taken.strip()) else "PENDING"
+
     code_clean = task.equipment_code.strip().upper() if task.equipment_code else None
+
+    final_eq_name = (
+        existing.equipment_name if existing.task_type == "PLANNED" else task.equipment_name
+    )
+    final_eq_code = (
+        existing.equipment_id if existing.task_type == "PLANNED" else code_clean
+    )
+    final_desc = (
+        existing.description if existing.task_type == "PLANNED" else task.description
+    )
+
 
     db.execute(
         text(
@@ -344,9 +372,9 @@ async def update_task(task_id: int, task: TaskUpdate, db: Session = Depends(get_
             """
         ),
         {
-            "eq_name": task.equipment_name,
-            "eq_code": code_clean,
-            "desc": task.description,
+            "eq_name": final_eq_name,
+            "eq_code": final_eq_code,
+            "desc": final_desc,
             "rc": task.root_cause,
             "act": task.action_taken,
             "status": new_status,
