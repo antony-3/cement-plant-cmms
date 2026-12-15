@@ -2,6 +2,7 @@ import { useState } from 'react';
 import axios from 'axios';
 import { styles } from './dashboardStyles';
 import { serializePhotoUrls, uploadPhotos } from './photoUtils';
+import PhotoPicker from './PhotoPicker';
 
 const API_URL =
   import.meta.env.VITE_API_URL ||
@@ -49,75 +50,12 @@ export default function TaskCompleteBox({
         onChange={(e) => setActionNotes(e.target.value)}
         style={styles.input}
       />
-      <div
-        style={{
-          backgroundColor: '#f8fafc',
-          padding: '8px',
-          borderRadius: '6px',
-          border: '1px dashed #cbd5e1',
-        }}
-      >
-        <label style={{ ...styles.label, display: 'block', marginBottom: '4px' }}>
-          📸 Attach Photos (Optional — {photoFiles.length} added):
-        </label>
-        <input
-          type="file"
-          accept="image/*"
-          multiple
-          onChange={(e) => {
-            const picked = Array.from(e.target.files || []);
-            if (picked.length > 0) {
-              setPhotoFiles((prev) => [...prev, ...picked]);
-            }
-            e.target.value = '';
-          }}
-          style={{ fontSize: '13px', width: '100%' }}
+      <PhotoPicker
+        label="📸 Attach Photos (Optional)"
+        files={photoFiles}
+        onChange={setPhotoFiles}
         />
-        {photoFiles.length > 0 && (
-          <div
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              gap: '6px',
-              marginTop: '6px',
-            }}
-          >
-            {photoFiles.map((file, idx) => (
-              <span
-                key={`${file.name}-${idx}`}
-                style={{
-                  fontSize: '11px',
-                  backgroundColor: '#e0f2fe',
-                  color: '#0369a1',
-                  padding: '2px 8px',
-                  borderRadius: '999px',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                }}
-              >
-                {file.name}
-                <button
-                  type="button"
-                  onClick={() =>
-                    setPhotoFiles((prev) => prev.filter((_, i) => i !== idx))
-                  }
-                  style={{
-                    border: 'none',
-                    background: 'none',
-                    color: '#dc2626',
-                    cursor: 'pointer',
-                    padding: 0,
-                    fontWeight: '700',
-                  }}
-                >
-                  ×
-                </button>
-              </span>
-            ))}
-          </div>
-        )}
-      </div>
+
       <div style={{ display: 'flex', gap: '8px' }}>
         <button
           onClick={handleComplete}

@@ -2,9 +2,12 @@ import { useState, useEffect } from 'react';
 import axios from 'axios';
 import { styles } from './dashboardStyles';
 import AssigneePicker from './AssigneePicker';
-import { serializePhotoUrls, uploadPhotos } from './photoUtils';
+import PhotoPicker from './PhotoPicker';
+import { parsePhotoUrls, serializePhotoUrls, uploadPhotos } from './photoUtils';
 
-const API_URL = import.meta.env.VITE_API_URL || 'https://hidden-lab-4c97cement-api-proxy.anthonymaswan.workers.dev';
+const API_URL =
+  import.meta.env.VITE_API_URL ||
+  'https://workers.dev';
 
 export default function TaskEditForm({ task, user, onSaved, onCancel }) {
   const isPlanned = task.task_type === 'PLANNED';
@@ -67,8 +70,9 @@ export default function TaskEditForm({ task, user, onSaved, onCancel }) {
 
     try {
       if (!isPendingPlanned && photoFiles.length > 0) {
-        const urls = await uploadPhotos(photoFiles);
-        uploadedPhotoUrl = serializePhotoUrls(urls);
+        const existingUrls = parsePhotoUrls(task.photo_url);
+        const newUrls = await uploadPhotos(photoFiles);
+        uploadedPhotoUrl = serializePhotoUrls([...existingUrls, ...newUrls]);
       }
 
       const assignedJoined =
@@ -185,79 +189,11 @@ export default function TaskEditForm({ task, user, onSaved, onCancel }) {
             style={styles.input}
           />
 
-          <div
-            style={{
-              backgroundColor: '#ffffff',
-              padding: '8px',
-              borderRadius: '6px',
-              border: '1px dashed #cbd5e1',
-            }}
-          >
-            <label
-              style={{ ...styles.label, display: 'block', marginBottom: '4px' }}
-            >
-              📸 Add More Photos (Optional — {photoFiles.length} added):
-            </label>
-            <input
-              type="file"
-              accept="image/*"
-              multiple
-              onChange={(e) => {
-                const picked = Array.from(e.target.files || []);
-                if (picked.length > 0) {
-                  setPhotoFiles((prev) => [...prev, ...picked]);
-                }
-                e.target.value = '';
-              }}
-              style={{ fontSize: '13px', width: '100%' }}
-            />
-            {photoFiles.length > 0 && (
-              <div
-                style={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  gap: '6px',
-                  marginTop: '6px',
-                }}
-              >
-                {photoFiles.map((file, idx) => (
-                  <span
-                    key={`${file.name}-${idx}`}
-                    style={{
-                      fontSize: '11px',
-                      backgroundColor: '#e0f2fe',
-                      color: '#0369a1',
-                      padding: '2px 8px',
-                      borderRadius: '999px',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                    }}
-                  >
-                    {file.name}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPhotoFiles((prev) =>
-                          prev.filter((_, i) => i !== idx)
-                        )
-                      }
-                      style={{
-                        border: 'none',
-                        background: 'none',
-                        color: '#dc2626',
-                        cursor: 'pointer',
-                        padding: 0,
-                        fontWeight: '700',
-                      }}
-                    >
-                      ×
-                    </button>
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
+          <PhotoPicker
+            label="📸 Add More Photos (Optional)"
+            files={photoFiles}
+            onChange={setPhotoFiles}
+          />
         </>
       )}
 
